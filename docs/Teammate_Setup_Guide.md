@@ -13,7 +13,7 @@ Welcome! This plain-English guide is written for teammates who may be **new to G
 No installation, Python, or GitHub account is required just to use or demo the app:
 
 1. Click our live dashboard link:  
-   **`https://YOUR-STREAMLIT-CLOUD-LINK.streamlit.app`** *(placeholder — replace once deployed to Streamlit Community Cloud)*
+   **`https://solar-pv-ann-forecaster-ukgtnao5ctjf2hvsnbjabb.streamlit.app/`** *(live on Streamlit Community Cloud — free, zero installation!)*
 2. If the app was asleep, wait ~15–30 seconds for Streamlit Cloud to wake it up.
 3. Click the **4 pixel icons** in the top bar:
    - **Sun** → Live Forecast sliders & presets (`Clear Noon`, `High Heat`, `Night`, `Dropout`)

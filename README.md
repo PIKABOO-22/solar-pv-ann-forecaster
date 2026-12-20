@@ -1,6 +1,6 @@
 # Solar PV Power Forecasting System
 
-> **Live Dashboard:** [Open on Streamlit Community Cloud](https://YOUR-STREAMLIT-CLOUD-LINK.streamlit.app) *(placeholder — replace with your live URL after deploying)*
+> **Live Dashboard:** [Open on Streamlit Community Cloud](https://solar-pv-ann-forecaster-ukgtnao5ctjf2hvsnbjabb.streamlit.app/) *(zero installation required — works in any browser!)*
 
 An interactive, plain-English solar power forecasting and inverter fault-detection dashboard built for **SMJE 3203 Artificial Intelligence** (MJIIT, Universiti Teknologi Malaysia · Sem I 2026/2027) by **Group 4**: Loo Jia Jun (M1), Kok Kar Leong (M2), and Boey Zhong Han (M3).
 

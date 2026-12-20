@@ -4,7 +4,8 @@
 **Group 4:** Loo Jia Jun (M1 — Data & Modeling), Kok Kar Leong (M2 — Dashboard & UI), Boey Zhong Han (M3 — AI Assistant, Evaluation & Docs)  
 **Document Purpose:** A complete, beginner-friendly guide to how our entire solar forecasting system works—written in everyday English with zero unnecessary jargon.
 
-> Looking to open the live dashboard or run the project on your own laptop? Jump to the **[Teammate Setup Guide](Teammate_Setup_Guide.md)** or the **[repository README](../README.md)**.
+> **Live Dashboard:** [https://solar-pv-ann-forecaster-ukgtnao5ctjf2hvsnbjabb.streamlit.app/](https://solar-pv-ann-forecaster-ukgtnao5ctjf2hvsnbjabb.streamlit.app/) *(open online with zero coding)*  
+> Looking to run the project on your own laptop? Jump to the **[Teammate Setup Guide](Teammate_Setup_Guide.md)** or the **[repository README](../README.md)**.
 
 ---
 
