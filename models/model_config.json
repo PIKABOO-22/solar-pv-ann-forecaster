@@ -1,0 +1,151 @@
+{
+  "project": "SMJE 3203 AI Mini Project \u2014 SolarBrain ANN (Group 4)",
+  "seed": 42,
+  "feature_columns": [
+    "IRRADIATION",
+    "AMBIENT_TEMPERATURE",
+    "MODULE_TEMPERATURE",
+    "hour_sin",
+    "hour_cos"
+  ],
+  "target_column": "AC_POWER",
+  "hyperparameters": {
+    "optimizer": "Adam",
+    "loss_function": "MSELoss (on StandardScaler-normalized target)",
+    "learning_rate": 0.001,
+    "batch_size": 64,
+    "max_epochs": 300,
+    "early_stopping_patience": 40
+  },
+  "physics_guard": {
+    "clamp_min_kw": 0.0,
+    "irradiation_zero_threshold": 0.0001
+  },
+  "scalers": {
+    "x_scaler_file": "x_scaler.joblib",
+    "y_scaler_file": "y_scaler.joblib",
+    "fit_split": "train_only",
+    "train_rows": 2209,
+    "x_mean": [
+      0.237256,
+      25.910659,
+      31.825727,
+      -0.012672,
+      -0.013012
+    ],
+    "x_scale": [
+      0.309962,
+      3.545868,
+      12.856787,
+      0.707025,
+      0.706955
+    ],
+    "y_mean_kw": 6852.198719,
+    "y_scale_kw": 8776.80726
+  },
+  "selection_criterion": "Lowest Validation RMSE (kW) with best-val-MSE checkpointing",
+  "winning_model_name": "SolarBrain_v1_compact",
+  "winning_architecture": {
+    "name": "SolarBrain_v1_compact",
+    "architecture": "5 -> 16 -> 16 -> 1",
+    "input_dim": 5,
+    "hidden_dims": [
+      16,
+      16
+    ],
+    "dropout": 0.0,
+    "trainable_params": 385,
+    "checkpoint_file": "solar_ann_v1_compact.pt",
+    "epochs_ran": 257,
+    "best_epoch": 217,
+    "best_val_mse_scaled": 0.00228301,
+    "val_metrics": {
+      "mae_kw": 218.2113,
+      "rmse_kw": 417.8734,
+      "r2": 0.997353
+    },
+    "test_metrics": {
+      "mae_kw": 232.755,
+      "rmse_kw": 481.4531,
+      "r2": 0.996572
+    },
+    "nighttime_max_abs_raw_kw": 123.9556,
+    "nighttime_max_abs_guarded_kw": 0.0
+  },
+  "baselines_test_full_day": {
+    "Persistence": {
+      "mae_kw": 1218.7048,
+      "rmse_kw": 2325.3336,
+      "r2": 0.920035
+    },
+    "LinearRegression": {
+      "mae_kw": 448.0256,
+      "rmse_kw": 686.6844,
+      "r2": 0.993027
+    }
+  },
+  "baselines_val_full_day": {
+    "LinearRegression": {
+      "mae_kw": 443.6685,
+      "rmse_kw": 624.7595,
+      "r2": 0.994083
+    }
+  },
+  "candidates": {
+    "SolarBrain_v1_compact": {
+      "name": "SolarBrain_v1_compact",
+      "architecture": "5 -> 16 -> 16 -> 1",
+      "input_dim": 5,
+      "hidden_dims": [
+        16,
+        16
+      ],
+      "dropout": 0.0,
+      "trainable_params": 385,
+      "checkpoint_file": "solar_ann_v1_compact.pt",
+      "epochs_ran": 257,
+      "best_epoch": 217,
+      "best_val_mse_scaled": 0.00228301,
+      "val_metrics": {
+        "mae_kw": 218.2113,
+        "rmse_kw": 417.8734,
+        "r2": 0.997353
+      },
+      "test_metrics": {
+        "mae_kw": 232.755,
+        "rmse_kw": 481.4531,
+        "r2": 0.996572
+      },
+      "nighttime_max_abs_raw_kw": 123.9556,
+      "nighttime_max_abs_guarded_kw": 0.0
+    },
+    "SolarBrain_v2_wide": {
+      "name": "SolarBrain_v2_wide",
+      "architecture": "5 -> 64 -> 32 -> 16 -> 1 (Dropout 0.1)",
+      "input_dim": 5,
+      "hidden_dims": [
+        64,
+        32,
+        16
+      ],
+      "dropout": 0.1,
+      "trainable_params": 3009,
+      "checkpoint_file": "solar_ann_v2_wide.pt",
+      "epochs_ran": 59,
+      "best_epoch": 19,
+      "best_val_mse_scaled": 0.00362725,
+      "val_metrics": {
+        "mae_kw": 292.1451,
+        "rmse_kw": 524.4524,
+        "r2": 0.995831
+      },
+      "test_metrics": {
+        "mae_kw": 334.1797,
+        "rmse_kw": 620.9454,
+        "r2": 0.994298
+      },
+      "nighttime_max_abs_raw_kw": 341.5181,
+      "nighttime_max_abs_guarded_kw": 0.0
+    }
+  }
+}
