@@ -1,8 +1,13 @@
 """
-Solar Forecast Dashboard — Pixelated Solar Telemetry & AI Assistant.
+Solar Forecast Dashboard — Pixelated Solar Telemetry & AI Assistant (2-Tab Layout).
 
-Strictly loads and invokes our trained PyTorch MLP ANN and train-only
-StandardScalers via src.model.predict.SolarPowerPredictor (zero mocked outputs).
+Strictly loads and invokes our single verified PyTorch SolarBrain ANN
+(5 -> 16 -> 16 -> 1, 385 parameters) and train-only StandardScalers via
+src.model.predict.SolarPowerPredictor (zero mocked outputs).
+
+Tabs:
+  1. Live Forecast  — Main operator screen + collapsed Batch CSV Demo Drawer
+  2. AI Assistant   — Live MCP + local ChromaDB RAG engineering assistant
 """
 
 from __future__ import annotations
@@ -32,11 +37,6 @@ from src.agent.orchestrator import (  # noqa: E402
     probe_mcp_server_sync,
     run_agent_sync,
 )
-from src.app.dark_figures import (  # noqa: E402
-    forecast_fig,
-    loss_curves_fig,
-    residuals_fig,
-)
 from src.app.logic import (  # noqa: E402
     BATCH_ALERT_MIN_IRRAD,
     PEAK_PLANT_CAPACITY_KW,
@@ -59,10 +59,9 @@ ASSETS_DIR = Path(__file__).resolve().parent / "assets"
 
 TIME_SLOTS = [f"{m // 60:02d}:{m % 60:02d}" for m in range(0, 24 * 60, 15)]
 
+# Streamlined 2-tab navigation: Live Forecast (Sun) & AI Assistant (Robot)
 NAV_ITEMS: list[tuple[str, str]] = [
     ("live_forecast", "Live Forecast"),
-    ("real_data", "Test on Real Data"),
-    ("model_accuracy", "Model Accuracy"),
     ("ai_assistant", "AI Assistant"),
 ]
 
@@ -107,6 +106,7 @@ def format_answer_for_display(text: str) -> str:
     for raw_name, friendly_title in SOURCE_DISPLAY_NAMES.items():
         formatted = formatted.replace(raw_name, friendly_title)
     return formatted
+
 
 THEMES: dict[str, dict[str, Any]] = {
     "day": {
@@ -270,27 +270,43 @@ def _svg_data_uri(svg_markup: str) -> str:
     return f"data:image/svg+xml;base64,{encoded}"
 
 
-def _logo_svg() -> str:
-    """Minimalist 16x16 pixel solar-sun emblem using currentColor."""
+def _logo_svg(theme: dict[str, Any]) -> str:
+    """Crisp 20x20 two-tone pixel-art Solar Panel + Sun brand emblem."""
+    sun_col = theme["accent"]
+    panel_col = theme["secondary_line"]
+    frame_col = theme["text"]
+    grid_col = theme["card"] if theme["is_light"] else theme["canvas"]
+    glint_col = "#FEF3C7" if theme["is_light"] else "#BAE6FD"
     return (
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="22" height="22" '
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width="26" height="26" '
         'shape-rendering="crispEdges">'
-        '<rect x="6" y="5" width="4" height="6" fill="currentColor"/>'
-        '<rect x="5" y="6" width="6" height="4" fill="currentColor"/>'
-        '<rect x="7" y="1" width="2" height="2" fill="currentColor"/>'
-        '<rect x="7" y="13" width="2" height="2" fill="currentColor"/>'
-        '<rect x="1" y="7" width="2" height="2" fill="currentColor"/>'
-        '<rect x="13" y="7" width="2" height="2" fill="currentColor"/>'
-        '<rect x="3" y="3" width="2" height="2" fill="currentColor"/>'
-        '<rect x="11" y="3" width="2" height="2" fill="currentColor"/>'
-        '<rect x="3" y="11" width="2" height="2" fill="currentColor"/>'
-        '<rect x="11" y="11" width="2" height="2" fill="currentColor"/>'
+        # Pixel sun (top-right)
+        f'<rect x="14" y="2" width="4" height="4" fill="{sun_col}"/>'
+        f'<rect x="15" y="1" width="2" height="6" fill="{sun_col}"/>'
+        f'<rect x="13" y="3" width="6" height="2" fill="{sun_col}"/>'
+        f'<rect x="12" y="5" width="1" height="1" fill="{sun_col}"/>'
+        # Solar panel outer frame + grid backing
+        f'<rect x="1" y="7" width="13" height="9" fill="{frame_col}"/>'
+        f'<rect x="2" y="8" width="11" height="7" fill="{grid_col}"/>'
+        # 3x2 PV silicon cells (top row)
+        f'<rect x="2" y="8" width="3" height="3" fill="{panel_col}"/>'
+        f'<rect x="6" y="8" width="3" height="3" fill="{panel_col}"/>'
+        f'<rect x="10" y="8" width="3" height="3" fill="{panel_col}"/>'
+        f'<rect x="11" y="8" width="2" height="1" fill="{glint_col}"/>'
+        # 3x2 PV silicon cells (bottom row)
+        f'<rect x="2" y="12" width="3" height="3" fill="{panel_col}"/>'
+        f'<rect x="6" y="12" width="3" height="3" fill="{panel_col}"/>'
+        f'<rect x="10" y="12" width="3" height="3" fill="{panel_col}"/>'
+        # Mounting stand
+        f'<rect x="6" y="16" width="3" height="1" fill="{frame_col}"/>'
+        f'<rect x="7" y="17" width="1" height="1" fill="{frame_col}"/>'
+        f'<rect x="4" y="18" width="7" height="1" fill="{frame_col}"/>'
         "</svg>"
     )
 
 
 def _nav_icon_svg(tab_id: str) -> str:
-    """Return clean, uniform-weight 16x16 single-concept icons using currentColor."""
+    """Return clean 16x16 icons for the 2 top navigation tabs (Sun & Robot)."""
     if tab_id == "live_forecast":
         # Simple Sun
         return (
@@ -304,34 +320,6 @@ def _nav_icon_svg(tab_id: str) -> str:
             '<rect x="11" y="3" width="2" height="2" fill="currentColor"/>'
             '<rect x="3" y="11" width="2" height="2" fill="currentColor"/>'
             '<rect x="11" y="11" width="2" height="2" fill="currentColor"/>'
-            "</svg>"
-        )
-    if tab_id == "real_data":
-        # Simple 3-Bar Chart
-        return (
-            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" shape-rendering="crispEdges">'
-            '<rect x="1" y="13" width="14" height="2" fill="currentColor"/>'
-            '<rect x="2" y="8" width="2" height="4" fill="currentColor"/>'
-            '<rect x="7" y="5" width="2" height="7" fill="currentColor"/>'
-            '<rect x="12" y="2" width="2" height="10" fill="currentColor"/>'
-            "</svg>"
-        )
-    if tab_id == "model_accuracy":
-        # Simple Microchip
-        return (
-            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" shape-rendering="crispEdges">'
-            '<rect x="5" y="1" width="2" height="2" fill="currentColor"/>'
-            '<rect x="9" y="1" width="2" height="2" fill="currentColor"/>'
-            '<rect x="5" y="13" width="2" height="2" fill="currentColor"/>'
-            '<rect x="9" y="13" width="2" height="2" fill="currentColor"/>'
-            '<rect x="1" y="5" width="2" height="2" fill="currentColor"/>'
-            '<rect x="1" y="9" width="2" height="2" fill="currentColor"/>'
-            '<rect x="13" y="5" width="2" height="2" fill="currentColor"/>'
-            '<rect x="13" y="9" width="2" height="2" fill="currentColor"/>'
-            '<rect x="4" y="4" width="8" height="2" fill="currentColor"/>'
-            '<rect x="4" y="10" width="8" height="2" fill="currentColor"/>'
-            '<rect x="4" y="6" width="2" height="4" fill="currentColor"/>'
-            '<rect x="10" y="6" width="2" height="4" fill="currentColor"/>'
             "</svg>"
         )
     # ai_assistant: Simple Robot Head
@@ -495,7 +483,6 @@ def _build_pixel_solar_scene_svg(
         celestial.append('<rect x="384" y="32" width="32" height="32" fill="#111F33"/>')
         celestial.append('<rect x="388" y="28" width="28" height="30" fill="#111F33"/>')
     elif mode == "dropout":
-        # Veiled sun + storm clouds + subtle lightning glint
         celestial.append('<rect x="366" y="42" width="44" height="44" fill="#F5B041" opacity="0.45"/>')
         celestial.append('<rect x="374" y="50" width="28" height="28" fill="#FDE68A" opacity="0.6"/>')
         celestial.append(
@@ -506,8 +493,8 @@ def _build_pixel_solar_scene_svg(
             '<polygon points="342,90 332,110 342,110 334,128 352,104 342,104" fill="#F97316" opacity="0.85"/>'
         )
     else:
-        sun_core = "#FFFBEB" if mode == "sunny" else ("#FEF3C7" if mode == "hot" else "#F8FAFC")
-        sun_halo = "#FDE68A" if mode == "sunny" else ("#F5B041" if mode == "hot" else "#E2E8F0")
+        sun_core = "#FFFBEB" if mode == "sunny" else ("#FEF3C7" if mode == "heat" else "#F8FAFC")
+        sun_halo = "#FDE68A" if mode == "sunny" else ("#F5B041" if mode == "heat" else "#E2E8F0")
         ray_opacity = "0.26" if mode != "cloudy" else "0.14"
         celestial.append(
             f'<polygon points="388,68 180,0 245,0" fill="{sun_core}" opacity="{ray_opacity}"/>'
@@ -656,7 +643,7 @@ def inject_dynamic_solar_css(
     emit_ripple: bool,
     ripple_id: int,
 ) -> None:
-    """Inject typography, dynamic light/dark theme tokens, nav icons, and radial reveal."""
+    """Inject typography, dynamic light/dark theme tokens, 2-tab nav icons, and radial reveal."""
     nav_button_rules = []
     for tab_id, label in NAV_ITEMS:
         is_active = active_tab == tab_id
@@ -824,7 +811,7 @@ def inject_dynamic_solar_css(
         color: {theme["text"]} !important;
     }}
 
-    /* Ensure Markdown, Labels, Captions, Alerts & Toggles Have Full Contrast in Light & Dark Modes */
+    /* Contrast Guarantees Across Light & Dark Modes */
     [data-testid="stMarkdownContainer"],
     [data-testid="stMarkdownContainer"] p,
     [data-testid="stMarkdownContainer"] li,
@@ -915,8 +902,6 @@ def inject_dynamic_solar_css(
         }}
     }}
     .st-key-tab_stage_live_forecast,
-    .st-key-tab_stage_real_data,
-    .st-key-tab_stage_model_accuracy,
     .st-key-tab_stage_ai_assistant {{
         animation: tabMorphIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
     }}
@@ -974,8 +959,6 @@ def inject_dynamic_solar_css(
         transition: background-color 0.5s ease, border-color 0.4s ease, color 0.4s ease;
     }}
 
-    /* Top nav button rules placed cleanly before general button fallbacks avoided by higher specificity */
-
     /* Cards & Typography Hierarchy */
     .pixel-card {{
         background-color: {theme["card"]};
@@ -996,12 +979,15 @@ def inject_dynamic_solar_css(
     }}
     .pixel-card-label {{
         font-family: 'JetBrains Mono', monospace;
-        font-size: 0.74rem;
+        font-size: 0.71rem;
         font-weight: 600;
-        letter-spacing: 0.06em;
+        letter-spacing: 0.04em;
         text-transform: uppercase;
         color: {theme["muted"]};
         margin-bottom: 0.25rem;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
     }}
     .kpi-row {{
         display: flex;
@@ -1047,7 +1033,8 @@ def inject_dynamic_solar_css(
         text-overflow: ellipsis;
     }}
     .pixel-kpi-equal {{
-        min-height: 114px;
+        height: 116px;
+        min-height: 116px;
         display: flex;
         flex-direction: column;
         justify-content: space-between;
@@ -1136,16 +1123,12 @@ def inject_dynamic_solar_css(
         z-index: 2;
     }}
 
-    /* Keyed Card Containers Across Tabs 1-4 */
+    /* Keyed Card Containers */
     .st-key-ctrl_time_card,
     .st-key-ctrl_sun_card,
     .st-key-ctrl_temp_card,
     .st-key-ctrl_mod_card,
     .st-key-cycle_curve_card,
-    .st-key-real_top_card,
-    .st-key-chart_card_1,
-    .st-key-chart_card_2,
-    .st-key-chart_card_3,
     .st-key-batch_chart_card,
     .st-key-agent_input_card,
     .st-key-agent_answer_card {{
@@ -1268,6 +1251,11 @@ def inject_dynamic_solar_css(
         padding: 0.36rem 0.20rem !important;
         white-space: nowrap !important;
     }}
+    .st-key-batch_sample_row .stButton > button {{
+        font-size: 0.80rem !important;
+        padding: 0.42rem 0.50rem !important;
+        white-space: nowrap !important;
+    }}
 
     /* Section Headings & Status Strips */
     .section-heading {{
@@ -1277,7 +1265,7 @@ def inject_dynamic_solar_css(
         letter-spacing: 0.06em;
         text-transform: uppercase;
         color: {theme["text"]};
-        margin: 0.25rem 0 0.65rem 0;
+        margin: 0.35rem 0 0.65rem 0;
         padding-bottom: 0.35rem;
         border-bottom: 2px solid {theme["border"]};
     }}
@@ -1289,23 +1277,13 @@ def inject_dynamic_solar_css(
         border: 1px solid {theme["border"]};
         border-radius: 5px;
         padding: 0.52rem 0.85rem;
-        margin: 0.55rem 0 0.8rem 0;
+        margin: 0.55rem 0 0.75rem 0;
         transition: background-color 0.5s ease, color 0.4s ease, border-color 0.4s ease;
     }}
     .quiet-summary b {{
         color: {theme["text"]};
         font-family: 'JetBrains Mono', monospace;
         font-weight: 600;
-    }}
-    .takeaway-strip {{
-        background-color: {theme["accent_soft"]};
-        border: 2px solid {theme["accent"]};
-        border-radius: 6px;
-        padding: 0.65rem 0.95rem;
-        font-size: 0.88rem;
-        color: {theme["text"]};
-        margin: 0.65rem 0 1rem 0;
-        line-height: 1.5;
     }}
     .alert-strip {{
         background-color: {theme["alert_soft"]};
@@ -1322,97 +1300,54 @@ def inject_dynamic_solar_css(
         border: 2px solid {theme["secondary_line"]};
     }}
 
-    /* Model Comparison & Fault Alerts Tables (100% Theme-Synced) */
-    .bench-wrap {{
-        background-color: {theme["card"]};
-        border: 2px solid {theme["border"]};
-        border-radius: 6px;
-        box-shadow: 0 3px 0 {theme["shadow"]};
-        overflow: hidden;
-        margin-bottom: 0.6rem;
-        transition: background-color 0.5s ease, border-color 0.4s ease;
-    }}
+    /* Fault Alerts Table (100% Theme-Synced) */
     .fault-table-wrap {{
         background-color: {theme["card"]};
         border: 2px solid {theme["border"]};
         border-radius: 6px;
         box-shadow: 0 3px 0 {theme["shadow"]};
-        max-height: 330px;
+        max-height: 290px;
         overflow-y: auto;
         overflow-x: auto;
-        margin-bottom: 0.75rem;
+        margin-bottom: 0.5rem;
         transition: background-color 0.5s ease, border-color 0.4s ease;
     }}
-    .bench-table,
     .fault-table {{
         width: 100%;
         border-collapse: collapse;
         font-size: 0.83rem;
         font-variant-numeric: tabular-nums;
     }}
-    .bench-table th,
     .fault-table th {{
         text-align: right;
         font-family: 'JetBrains Mono', monospace;
         font-size: 0.72rem;
         font-weight: 600;
-        text-transform: none;
         letter-spacing: 0.03em;
         color: {theme["muted"]};
         background-color: {theme["card_alt"]};
         border-bottom: 2px solid {theme["border"]};
-        padding: 0.60rem 0.56rem;
+        padding: 0.56rem 0.56rem;
         white-space: nowrap;
-    }}
-    .fault-table thead th {{
         position: sticky;
         top: 0;
         z-index: 2;
     }}
-    .bench-table th:first-child,
-    .bench-table td:first-child,
     .fault-table th:first-child,
     .fault-table td:first-child {{
         text-align: left;
     }}
-    .bench-table td:first-child {{
-        font-family: 'Inter', sans-serif;
-        font-weight: 500;
-    }}
-    .bench-table td:not(:first-child),
-    .fault-table td {{
-        font-family: 'JetBrains Mono', monospace;
-        font-size: 0.80rem;
-    }}
-    .bench-table td,
     .fault-table td {{
         text-align: right;
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 0.80rem;
         color: {theme["text"]};
         border-bottom: 1px solid {theme["grid"]};
-        padding: 0.56rem 0.56rem;
+        padding: 0.52rem 0.56rem;
         white-space: nowrap;
     }}
-    .bench-table tr:last-child td,
     .fault-table tr:last-child td {{
         border-bottom: none;
-    }}
-    .bench-table tr.bench-winner td {{
-        background-color: {theme["accent_soft"]};
-        color: {theme["text"]};
-        font-weight: 600;
-    }}
-    .best-pill {{
-        display: inline-block;
-        font-family: 'JetBrains Mono', monospace;
-        font-size: 0.68rem;
-        font-weight: 700;
-        letter-spacing: 0.04em;
-        background: {theme["primary_btn_bg"]};
-        color: {theme["primary_btn_text"]};
-        padding: 0.12rem 0.42rem;
-        border-radius: 3px;
-        margin-left: 0.45rem;
-        vertical-align: middle;
     }}
     .drop-bar-cell {{
         display: inline-flex;
@@ -1421,7 +1356,7 @@ def inject_dynamic_solar_css(
         justify-content: flex-end;
     }}
     .drop-bar-track {{
-        width: 58px;
+        width: 56px;
         height: 8px;
         background-color: {theme["grid"]};
         border: 1px solid {theme["border"]};
@@ -1530,7 +1465,7 @@ def inject_dynamic_solar_css(
         font-family: 'JetBrains Mono', monospace !important;
     }}
 
-    /* Compact Sources List on Tab 4 */
+    /* Compact Sources List on Tab 2 (AI Assistant) */
     .source-row {{
         display: flex;
         justify-content: space-between;
@@ -1576,143 +1511,14 @@ def inject_dynamic_solar_css(
 
 @st.cache_resource
 def get_cached_predictor() -> SolarPowerPredictor:
-    """Load the trained PyTorch ANN weights and StandardScalers once per process."""
+    """Load the trained PyTorch SolarBrain weights and StandardScalers once per process."""
     return load_predictor(MODELS_DIR)
-
-
-@st.cache_data
-def get_metadata() -> tuple[dict, dict]:
-    """Load saved model_config.json and split_metadata.json."""
-    model_cfg = json.loads(
-        (MODELS_DIR / "model_config.json").read_text(encoding="utf-8")
-    )
-    split_meta = json.loads(
-        (PROCESSED_DIR / "split_metadata.json").read_text(encoding="utf-8")
-    )
-    return model_cfg, split_meta
 
 
 @st.cache_data
 def load_demo_csv(filename: str) -> pd.DataFrame:
     """Read a processed CSV dataset from data/processed/."""
     return pd.read_csv(PROCESSED_DIR / filename)
-
-
-@st.cache_resource(show_spinner=False)
-def get_tab3_base_figures(_predictor: SolarPowerPredictor) -> dict[str, go.Figure]:
-    """Build base diagnostic Plotly figures once using dark_figures.py."""
-    test_scored, _ = score_batch_dataframe(_predictor, load_demo_csv("test_unseen.csv"))
-    p2_scored, _ = score_batch_dataframe(_predictor, load_demo_csv("plant2_eval.csv"))
-    histories = json.loads(
-        (MODELS_DIR / "training_history.json").read_text(encoding="utf-8")
-    )
-    winner_key = get_metadata()[0]["winning_model_name"]
-    return {
-        "loss": loss_curves_fig(histories, winner_key),
-        "forecast": forecast_fig(test_scored),
-        "residuals": residuals_fig(test_scored, p2_scored),
-    }
-
-
-def apply_theme_to_plotly_figure(
-    fig: go.Figure,
-    theme: dict[str, Any],
-    fig_kind: str = "generic",
-) -> go.Figure:
-    """Re-theme any Plotly figure (surfaces, axes, grids, fonts, colors) cleanly for light/dark themes."""
-    themed = go.Figure(fig)
-    themed.update_layout(
-        paper_bgcolor=theme["card"],
-        plot_bgcolor=theme["plot_bg"],
-        font=dict(color=theme["text"], family="Inter, sans-serif", size=12),
-        hoverlabel=dict(
-            bgcolor=theme["card"],
-            bordercolor=theme["border"],
-            font=dict(color=theme["text"], size=11.5, family="Inter, sans-serif"),
-        ),
-        legend=dict(
-            font=dict(color=theme["muted"], family="Inter, sans-serif", size=11.5),
-            bgcolor="rgba(0,0,0,0)",
-        ),
-    )
-    if themed.layout.title and themed.layout.title.text:
-        themed.update_layout(
-            title=dict(font=dict(color=theme["text"], family="Inter, sans-serif", size=13.5))
-        )
-
-    axis_style = dict(
-        gridcolor=theme["grid"],
-        linecolor=theme["border"],
-        tickcolor=theme["border"],
-        zerolinecolor=theme["border"],
-        tickfont=dict(color=theme["muted"], size=11, family="JetBrains Mono, monospace"),
-        title_font=dict(color=theme["muted"], size=11.5, family="Inter, sans-serif"),
-    )
-    themed.update_xaxes(**axis_style)
-    themed.update_yaxes(**axis_style)
-    themed.update_annotations(font=dict(color=theme["text"], family="Inter, sans-serif", size=12))
-
-    if fig_kind == "loss":
-        for tr in themed.data:
-            if tr.name == "Training Error":
-                tr.line.color = theme["secondary_line"]
-            elif tr.name == "Validation Error":
-                tr.line.color = theme["accent"]
-            elif tr.name == "Best Saved Checkpoint":
-                tr.marker.color = theme["alert"]
-                tr.marker.line.color = theme["card"]
-    elif fig_kind == "forecast":
-        for tr in themed.data:
-            if tr.name == "Actual Power":
-                tr.line.color = theme["secondary_line"]
-            elif tr.name == "Predicted Power":
-                tr.line.color = theme["accent"]
-    elif fig_kind == "residuals":
-        if len(themed.data) >= 1:
-            themed.data[0].marker.colorscale = [
-                [0.0, theme["secondary_line"]],
-                [0.55, theme["accent"]],
-                [1.0, theme["alert"]],
-            ]
-            themed.data[0].marker.line.color = theme["plot_bg"]
-            themed.data[0].marker.colorbar.title.font.color = theme["muted"]
-            themed.data[0].marker.colorbar.tickfont.color = theme["muted"]
-        if len(themed.data) >= 2:
-            themed.data[1].marker.color = theme["secondary_line"]
-            themed.data[1].marker.line.color = theme["plot_bg"]
-        if len(themed.data) >= 3:
-            themed.data[2].marker.color = [
-                theme["secondary_line"],
-                theme["alert"],
-                theme["accent"],
-            ]
-            themed.data[2].marker.line.color = theme["border"]
-            themed.data[2].textfont = dict(
-                color=theme["text"],
-                size=11,
-                family="JetBrains Mono, monospace",
-            )
-        night_tint = (
-            "rgba(15, 23, 42, 0.06)"
-            if theme["is_light"]
-            else "rgba(96, 165, 250, 0.08)"
-        )
-        for shp in getattr(themed.layout, "shapes", []) or []:
-            shp.fillcolor = night_tint
-
-    return themed
-
-
-@st.cache_resource(show_spinner=False)
-def get_tab3_themed_figures(_predictor: SolarPowerPredictor, theme_key: str) -> dict[str, go.Figure]:
-    """Return cached Tab 3 Plotly figures styled for the active scenario theme."""
-    base = get_tab3_base_figures(_predictor)
-    theme = THEMES[theme_key]
-    return {
-        "loss": apply_theme_to_plotly_figure(base["loss"], theme, fig_kind="loss"),
-        "forecast": apply_theme_to_plotly_figure(base["forecast"], theme, fig_kind="forecast"),
-        "residuals": apply_theme_to_plotly_figure(base["residuals"], theme, fig_kind="residuals"),
-    }
 
 
 def parse_time_to_fractional_hour(time_str: str) -> float:
@@ -1722,14 +1528,14 @@ def parse_time_to_fractional_hour(time_str: str) -> float:
 
 
 def init_app_state() -> None:
-    """Initialize and persist navigation, Live Forecast controls, theme ripple, and AI Assistant state."""
-    if "active_tab" not in st.session_state:
+    """Initialize and persist navigation, Live Forecast controls, CSV drawer, and AI Assistant state."""
+    valid_tabs = {tab_id for tab_id, _ in NAV_ITEMS}
+    if st.session_state.get("active_tab") not in valid_tabs:
         st.session_state["active_tab"] = "live_forecast"
 
     if "saved_wf" not in st.session_state:
         st.session_state["saved_wf"] = dict(WF_DEFAULTS)
 
-    # Restore or sync Live Forecast control keys so switching tabs never drops scenario values
     for k in WF_DEFAULTS:
         if k in st.session_state:
             st.session_state["saved_wf"][k] = st.session_state[k]
@@ -1854,18 +1660,15 @@ def compute_live_operating_state(predictor: SolarPowerPredictor) -> dict[str, An
     }
 
 
-def render_top_navigation() -> str:
-    """Render minimal top bar: 16x16 pixel sun badge left, 4 icon-only tabs center, empty right."""
+def render_top_navigation(theme: dict[str, Any]) -> str:
+    """Render minimal top bar: pixel solar-panel brand icon left, 2 icon-only tabs center, empty right."""
     with st.container(key="top_nav_bar"):
         nav_left, nav_center, nav_right = st.columns([1.2, 1.8, 1.2], gap="small")
         with nav_left:
-            _render_html(f'<div class="nav-logo-box">{_logo_svg()}</div>')
+            _render_html(f'<div class="nav-logo-box">{_logo_svg(theme)}</div>')
         with nav_center:
-            spacer_l, b0, b1, b2, b3, spacer_r = st.columns(
-                [0.8, 1, 1, 1, 1, 0.8], gap="small"
-            )
-            btn_cols = [b0, b1, b2, b3]
-            for col, (tab_id, label) in zip(btn_cols, NAV_ITEMS):
+            _, b0, b1, _ = st.columns([1.8, 0.7, 0.7, 1.8], gap="small")
+            for col, (tab_id, label) in zip([b0, b1], NAV_ITEMS):
                 with col:
                     st.button(
                         label,
@@ -1918,12 +1721,349 @@ def render_kpi_card(
     )
 
 
+def render_fault_alerts_html_table(alert_table: pd.DataFrame, max_rows: int = 150) -> None:
+    """Render a compact, theme-synced scrollable HTML Fault Alerts table."""
+    display_df = alert_table.head(max_rows)
+    has_inv = "ACTIVE_INVERTERS" in display_df.columns
+    inv_header = "<th>Inv. (/22)</th>" if has_inv else ""
+    rows_html = []
+    for row in display_df.itertuples(index=False):
+        ts_str = row.DATE_TIME.strftime("%Y-%m-%d %H:%M")
+        inv_cell = f"<td>{int(row.ACTIVE_INVERTERS)}</td>" if has_inv else ""
+        pct = float(np.clip(row.DEFICIT_PCT, 0.0, 100.0))
+        rows_html.append(
+            "<tr>"
+            f"<td>{ts_str}</td>"
+            f"<td>{row.IRRADIATION:.2f}</td>"
+            f"<td>{row.AMBIENT_TEMPERATURE:.1f}</td>"
+            f"<td>{row.MODULE_TEMPERATURE:.1f}</td>"
+            f"{inv_cell}"
+            f"<td>{row.AC_POWER:,.1f}</td>"
+            f"<td>{row.PREDICTED_AC_POWER_KW:,.1f}</td>"
+            f"<td>{row.LOST_CAPACITY_KW:,.1f}</td>"
+            f'<td><div class="drop-bar-cell"><div class="drop-bar-track"><div class="drop-bar-fill" style="width:{pct:.1f}%;"></div></div><span>{pct:.1f}%</span></div></td>'
+            "</tr>"
+        )
+
+    _render_html(
+        f"""
+        <div class="fault-table-wrap">
+            <table class="fault-table">
+                <thead>
+                    <tr>
+                        <th>Time</th>
+                        <th>Sun (kW/m²)</th>
+                        <th>Air (°C)</th>
+                        <th>Panel (°C)</th>
+                        {inv_header}
+                        <th>Actual (kW)</th>
+                        <th>Expected (kW)</th>
+                        <th>Lost (kW)</th>
+                        <th>Drop (%)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {"".join(rows_html)}
+                </tbody>
+            </table>
+        </div>
+        """
+    )
+
+
+def render_batch_csv_drawer(predictor: SolarPowerPredictor, theme: dict[str, Any]) -> None:
+    """Render the collapsed-by-default Batch CSV Test drawer at the bottom of Tab 1."""
+    with st.expander("Batch Test on Unseen CSV (Optional Demo Tool)", expanded=False):
+        up_col, btn_col = st.columns([1.0, 1.65], gap="medium")
+        with up_col:
+            uploaded_file = st.file_uploader(
+                "Upload Unseen Solar CSV",
+                type=["csv"],
+                key="batch_csv_uploader",
+                help="Required columns: DATE_TIME, IRRADIATION, AMBIENT_TEMPERATURE, MODULE_TEMPERATURE. Optional: AC_POWER.",
+            )
+        with btn_col:
+            _render_html(
+                '<div class="pixel-card-label" style="margin-bottom:0.45rem;">Sample Datasets</div>'
+            )
+            with st.container(key="batch_sample_row"):
+                b1, b2 = st.columns(2, gap="small")
+                is_p1 = uploaded_file is None and st.session_state["demo_dataset_choice"] == "plant1_test"
+                is_p2 = uploaded_file is None and st.session_state["demo_dataset_choice"] == "plant2_stress"
+                if b1.button(
+                    "Load Plant 1 Unseen Test",
+                    key="sample_p1_btn",
+                    type="primary" if is_p1 else "secondary",
+                    width="stretch",
+                ):
+                    st.session_state["demo_dataset_choice"] = "plant1_test"
+                    st.rerun()
+                if b2.button(
+                    "Load Plant 2 Fault Test",
+                    key="sample_p2_btn",
+                    type="primary" if is_p2 else "secondary",
+                    width="stretch",
+                ):
+                    st.session_state["demo_dataset_choice"] = "plant2_stress"
+                    st.rerun()
+
+        if uploaded_file is not None:
+            try:
+                raw_df = pd.read_csv(uploaded_file)
+            except Exception as exc:
+                st.error(f"Could not read uploaded CSV: {exc}")
+                return
+            source_name = f"Uploaded file: {uploaded_file.name}"
+            download_stem = Path(uploaded_file.name).stem
+        elif st.session_state["demo_dataset_choice"] == "plant2_stress":
+            raw_df = load_demo_csv("plant2_eval.csv")
+            source_name = "Plant 2 Fault Test (34 days with real inverter outages)"
+            download_stem = "plant2_fault_test"
+        else:
+            raw_df = load_demo_csv("test_unseen.csv")
+            source_name = "Plant 1 Unseen Test (5 held-out days)"
+            download_stem = "plant1_unseen_test"
+
+        is_valid, err_msg = validate_uploaded_csv(raw_df)
+        if not is_valid:
+            st.error(err_msg)
+            return
+
+        scored_df, summary = score_batch_dataframe(predictor, raw_df)
+
+        info_col, dl_col = st.columns([2.5, 0.95], gap="small")
+        with info_col:
+            _render_html(
+                f'<div style="font-size:0.84rem; color:{theme["muted"]}; padding-top:0.35rem;">'
+                f'Showing <b style="color:{theme["text"]};">{html.escape(source_name)}</b> · '
+                f'{summary["total_rows"]:,} rows ({summary["daytime_rows"]:,} daytime, {summary["nighttime_rows"]:,} night)'
+                f"</div>"
+            )
+        with dl_col:
+            csv_bytes = scored_df.to_csv(index=False).encode("utf-8")
+            st.download_button(
+                label="Download Results CSV",
+                data=csv_bytes,
+                file_name=f"{download_stem}_results.csv",
+                mime="text/csv",
+                width="stretch",
+                key="download_batch_csv_btn",
+            )
+
+        st.markdown('<div style="height:0.3rem;"></div>', unsafe_allow_html=True)
+
+        # Compact 4-stat summary
+        if summary["has_actual"]:
+            fd = summary["full_day_metrics"]
+            dt_m = summary["daytime_metrics"]
+            hero = dt_m if dt_m is not None else fd
+            k1, k2, k3, k4 = st.columns(4, gap="small")
+            with k1:
+                render_kpi_card(
+                    "Daytime RMSE",
+                    f"{hero['rmse_kw']:,.2f}",
+                    "kW",
+                    f"{summary['daytime_rows']:,} sunlit intervals",
+                    theme=theme,
+                )
+            with k2:
+                render_kpi_card(
+                    "Accuracy R²",
+                    f"{hero['r2']:.4f}",
+                    "",
+                    f"{hero['r2'] * 100:.1f}% variance explained",
+                    theme=theme,
+                    variant="accent",
+                )
+            with k3:
+                alert_cnt = int(summary["alert_count"])
+                render_kpi_card(
+                    "Fault Alerts (>15%)",
+                    f"{alert_cnt:,}",
+                    "alerts",
+                    f"Est. {summary['lost_energy_mwh']:,.2f} MWh lost",
+                    theme=theme,
+                    variant="alert" if alert_cnt > 0 else "default",
+                )
+            with k4:
+                render_kpi_card(
+                    "Predicted Energy",
+                    f"{summary['estimated_energy_mwh']:,.2f}",
+                    "MWh",
+                    f"Peak: {summary['peak_predicted_kw']:,.0f} kW",
+                    theme=theme,
+                )
+
+            day_mae_txt = (
+                f" · Daytime MAE: <b>{dt_m['mae_kw']:,.2f} kW</b>"
+                if dt_m is not None
+                else ""
+            )
+            _render_html(
+                f'<div class="quiet-summary">'
+                f'Full-day stats ({summary["total_rows"]:,} intervals): '
+                f'MAE <b>{fd["mae_kw"]:,.2f} kW</b> · '
+                f'RMSE <b>{fd["rmse_kw"]:,.2f} kW</b> · '
+                f'R² <b>{fd["r2"]:.4f}</b>{day_mae_txt}'
+                f"</div>"
+            )
+        else:
+            k1, k2, k3, k4 = st.columns(4, gap="small")
+            with k1:
+                render_kpi_card("Readings", f"{summary['total_rows']:,}", "", "15-minute intervals", theme=theme)
+            with k2:
+                render_kpi_card("Daytime Readings", f"{summary['daytime_rows']:,}", "", "Active sunlight slots", theme=theme)
+            with k3:
+                render_kpi_card("Peak Forecast", f"{summary['peak_predicted_kw']:,.0f}", "kW", "Highest predicted output", theme=theme, variant="accent")
+            with k4:
+                render_kpi_card("Predicted Energy", f"{summary['estimated_energy_mwh']:,.2f}", "MWh", "Estimated total yield", theme=theme)
+
+        # Clean Actual vs. Predicted Plotly chart
+        ts_fig = go.Figure()
+        if summary["has_actual"]:
+            ts_fig.add_trace(
+                go.Scatter(
+                    x=scored_df["DATE_TIME"],
+                    y=scored_df["AC_POWER"],
+                    mode="lines",
+                    name="Actual Power",
+                    line=dict(color=theme["secondary_line"], width=1.8, dash="dash"),
+                    hovertemplate="Actual: <b>%{y:,.1f} kW</b><extra></extra>",
+                )
+            )
+
+        ts_fig.add_trace(
+            go.Scatter(
+                x=scored_df["DATE_TIME"],
+                y=scored_df["PREDICTED_AC_POWER_KW"],
+                mode="lines",
+                name="Predicted Power",
+                line=dict(color=theme["accent"], width=2.2),
+                customdata=np.stack(
+                    [scored_df["IRRADIATION"], scored_df["MODULE_TEMPERATURE"]],
+                    axis=-1,
+                ),
+                hovertemplate=(
+                    "Predicted: <b>%{y:,.1f} kW</b><br>"
+                    "Sunlight: %{customdata[0]:.2f} kW/m² · Panel Temp: %{customdata[1]:.1f}°C"
+                    "<extra></extra>"
+                ),
+            )
+        )
+
+        if summary["has_actual"] and summary["alert_count"] > 0:
+            alert_pts = scored_df.loc[scored_df["MAINTENANCE_ALERT"]]
+            ts_fig.add_trace(
+                go.Scatter(
+                    x=alert_pts["DATE_TIME"],
+                    y=alert_pts["AC_POWER"],
+                    mode="markers",
+                    name="Fault Alert (>15% Drop)",
+                    marker=dict(color=theme["alert"], size=7, symbol="x"),
+                    customdata=np.stack(
+                        [alert_pts["LOST_CAPACITY_KW"], alert_pts["DEFICIT_PCT"]],
+                        axis=-1,
+                    ),
+                    hovertemplate=(
+                        "<b>Fault Alert</b><br>"
+                        "Power Lost: <b>%{customdata[0]:,.1f} kW</b> (-%{customdata[1]:.1f}%)"
+                        "<extra></extra>"
+                    ),
+                )
+            )
+
+        ts_fig.update_layout(
+            title=dict(
+                text="Actual vs. Predicted Plant Power",
+                x=0.0,
+                xanchor="left",
+                y=0.97,
+                yanchor="top",
+                font=dict(size=13.0, color=theme["text"], family="Inter, sans-serif"),
+            ),
+            paper_bgcolor=theme["card"],
+            plot_bgcolor=theme["plot_bg"],
+            font=dict(color=theme["text"], family="Inter, sans-serif", size=11.5),
+            height=360,
+            margin=dict(l=54, r=18, t=84, b=42),
+            hovermode="x unified",
+            hoverlabel=dict(
+                bgcolor=theme["card"],
+                bordercolor=theme["border"],
+                font=dict(color=theme["text"], size=11.5, family="Inter, sans-serif"),
+            ),
+            legend=dict(
+                orientation="h",
+                yanchor="bottom",
+                y=1.03,
+                xanchor="left",
+                x=0.0,
+                bgcolor="rgba(0,0,0,0)",
+                font=dict(size=11.0, color=theme["muted"], family="Inter, sans-serif"),
+            ),
+        )
+        ts_fig.update_xaxes(
+            title_text="Date & Time",
+            showgrid=True,
+            gridcolor=theme["grid"],
+            linecolor=theme["border"],
+            tickcolor=theme["border"],
+            tickfont=dict(color=theme["muted"], size=10.5, family="JetBrains Mono, monospace"),
+            title_font=dict(color=theme["muted"], size=11.0, family="Inter, sans-serif"),
+            rangeslider=dict(
+                visible=True,
+                thickness=0.045,
+                bgcolor=theme["plot_bg"],
+                bordercolor=theme["border"],
+                borderwidth=1,
+            ),
+        )
+        ts_fig.update_yaxes(
+            title_text="Plant Power (kW)",
+            showgrid=True,
+            gridcolor=theme["grid"],
+            linecolor=theme["border"],
+            tickcolor=theme["border"],
+            zeroline=True,
+            zerolinecolor=theme["border"],
+            tickfont=dict(color=theme["muted"], size=10.5, family="JetBrains Mono, monospace"),
+            title_font=dict(color=theme["muted"], size=11.0, family="Inter, sans-serif"),
+        )
+
+        with st.container(key="batch_chart_card"):
+            st.plotly_chart(ts_fig, theme=None)
+
+        # Compact Fault Alerts table (rendered when alerts exist)
+        if summary["has_actual"]:
+            alert_table = extract_alert_table(scored_df)
+            if not alert_table.empty:
+                _render_html(
+                    f'<div class="section-heading">Fault Alerts (More Than {int(UNDERPERFORMANCE_THRESHOLD * 100)}% Below Expected Power)</div>'
+                )
+                shown_cnt = min(len(alert_table), 150)
+                prefix = (
+                    f"Showing top {shown_cnt:,} of {len(alert_table):,} flagged intervals"
+                    if len(alert_table) > 150
+                    else f"Showing {len(alert_table):,} flagged intervals"
+                )
+                st.caption(
+                    f"{prefix} sorted by power loss (total estimated energy lost: "
+                    f"{summary['lost_energy_mwh']:,.2f} MWh; Download Results CSV exports all rows)."
+                )
+                render_fault_alerts_html_table(alert_table, max_rows=150)
+            else:
+                st.caption(
+                    f"No inverter fault alerts detected during bright daytime intervals "
+                    f"(sunlight above {BATCH_ALERT_MIN_IRRAD:.2f} kW/m²)."
+                )
+
+
 def render_tab1_live_forecast(
     predictor: SolarPowerPredictor,
     live: dict[str, Any],
     theme: dict[str, Any],
 ) -> None:
-    """Render Tab 1: 2-column Live Solar Forecast matching the pixelated mockup."""
+    """Render Tab 1: 2-column Live Solar Forecast + Collapsed Batch CSV Demo Drawer."""
     time_str = live["time_str"]
     irrad = live["irrad"]
     amb_temp = live["amb_temp"]
@@ -2017,7 +2157,7 @@ def render_tab1_live_forecast(
             thermo = _thermometer_svg(effective_mod_temp, theme=theme, is_alert=is_fault)
             _render_html(
                 f"""
-                <div class="{status_card_cls}" style="min-height:114px; display:flex; justify-content:space-between; align-items:center; gap:0.45rem;">
+                <div class="{status_card_cls}" style="height:116px; min-height:116px; display:flex; justify-content:space-between; align-items:center; gap:0.45rem;">
                     <div style="min-width:0;">
                         <div class="pixel-card-label">Panel Temp</div>
                         <div class="kpi-row" style="margin-bottom:0.2rem;">
@@ -2109,7 +2249,7 @@ def render_tab1_live_forecast(
             "Auto-calculate panel temp",
             key="wf_noct",
             on_change=clear_preset,
-            help="Automatically estimates panel temperature from sunlight and air temperature.",
+            help="Automatically estimates panel temperature from sunlight and air temperature (NOCT physics).",
         )
         if not use_noct:
             with st.container(key="ctrl_mod_card"):
@@ -2291,451 +2431,13 @@ def render_tab1_live_forecast(
                 )
             st.plotly_chart(fig, theme=None, config={"displayModeBar": False})
 
-
-def render_fault_alerts_html_table(alert_table: pd.DataFrame, max_rows: int = 250) -> None:
-    """Render a fully theme-synced scrollable HTML Fault Alerts table."""
-    display_df = alert_table.head(max_rows)
-    has_inv = "ACTIVE_INVERTERS" in display_df.columns
-    inv_header = "<th>Inv. (/22)</th>" if has_inv else ""
-    rows_html = []
-    for row in display_df.itertuples(index=False):
-        ts_str = row.DATE_TIME.strftime("%Y-%m-%d %H:%M")
-        inv_cell = f"<td>{int(row.ACTIVE_INVERTERS)}</td>" if has_inv else ""
-        pct = float(np.clip(row.DEFICIT_PCT, 0.0, 100.0))
-        rows_html.append(
-            "<tr>"
-            f"<td>{ts_str}</td>"
-            f"<td>{row.IRRADIATION:.2f}</td>"
-            f"<td>{row.AMBIENT_TEMPERATURE:.1f}</td>"
-            f"<td>{row.MODULE_TEMPERATURE:.1f}</td>"
-            f"{inv_cell}"
-            f"<td>{row.AC_POWER:,.1f}</td>"
-            f"<td>{row.PREDICTED_AC_POWER_KW:,.1f}</td>"
-            f"<td>{row.LOST_CAPACITY_KW:,.1f}</td>"
-            f'<td><div class="drop-bar-cell"><div class="drop-bar-track"><div class="drop-bar-fill" style="width:{pct:.1f}%;"></div></div><span>{pct:.1f}%</span></div></td>'
-            "</tr>"
-        )
-
-    _render_html(
-        f"""
-        <div class="fault-table-wrap">
-            <table class="fault-table">
-                <thead>
-                    <tr>
-                        <th>Time</th>
-                        <th>Sun (kW/m²)</th>
-                        <th>Air (°C)</th>
-                        <th>Panel (°C)</th>
-                        {inv_header}
-                        <th>Actual (kW)</th>
-                        <th>Expected (kW)</th>
-                        <th>Lost (kW)</th>
-                        <th>Drop (%)</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {"".join(rows_html)}
-                </tbody>
-            </table>
-        </div>
-        """
-    )
-
-
-def render_tab2_real_data(predictor: SolarPowerPredictor, theme: dict[str, Any]) -> None:
-    """Render Tab 2: Test on Real Data (Theme-Synced Full-Width Layout)."""
-    with st.container(key="real_top_card"):
-        up_col, btn_col = st.columns([1.25, 1.35], gap="medium")
-        with up_col:
-            uploaded_file = st.file_uploader(
-                "Upload Solar Weather & Power CSV",
-                type=["csv"],
-                help="Required columns: DATE_TIME, IRRADIATION, AMBIENT_TEMPERATURE, MODULE_TEMPERATURE. Optional: AC_POWER.",
-            )
-        with btn_col:
-            _render_html(
-                '<div class="pixel-card-label" style="margin-bottom:0.45rem;">Sample Datasets &amp; Export</div>'
-            )
-            b1, b2 = st.columns(2, gap="small")
-            is_p1 = uploaded_file is None and st.session_state["demo_dataset_choice"] == "plant1_test"
-            is_p2 = uploaded_file is None and st.session_state["demo_dataset_choice"] == "plant2_stress"
-            if b1.button(
-                "Load Plant 1 Test Days",
-                key="sample_p1_btn",
-                type="primary" if is_p1 else "secondary",
-                width="stretch",
-            ):
-                st.session_state["demo_dataset_choice"] = "plant1_test"
-                st.rerun()
-            if b2.button(
-                "Load Plant 2 Fault Test",
-                key="sample_p2_btn",
-                type="primary" if is_p2 else "secondary",
-                width="stretch",
-            ):
-                st.session_state["demo_dataset_choice"] = "plant2_stress"
-                st.rerun()
-
-    if uploaded_file is not None:
-        try:
-            raw_df = pd.read_csv(uploaded_file)
-        except Exception as exc:
-            st.error(f"Could not read uploaded CSV: {exc}")
-            return
-        source_name = f"Uploaded file: {uploaded_file.name}"
-        download_stem = Path(uploaded_file.name).stem
-    elif st.session_state["demo_dataset_choice"] == "plant2_stress":
-        raw_df = load_demo_csv("plant2_eval.csv")
-        source_name = "Plant 2 Fault Test (34 days with real inverter outages)"
-        download_stem = "plant2_fault_test"
-    else:
-        raw_df = load_demo_csv("test_unseen.csv")
-        source_name = "Plant 1 Held-Out Test Days (5 unseen days)"
-        download_stem = "plant1_test_days"
-
-    is_valid, err_msg = validate_uploaded_csv(raw_df)
-    if not is_valid:
-        st.error(err_msg)
-        return
-
-    scored_df, summary = score_batch_dataframe(predictor, raw_df)
-
-    info_col, dl_col = st.columns([2.6, 0.85], gap="small")
-    with info_col:
-        _render_html(
-            f'<div style="font-size:0.86rem; color:{theme["muted"]}; padding-top:0.35rem;">'
-            f'Showing <b style="color:{theme["text"]};">{html.escape(source_name)}</b> · '
-            f'{summary["total_rows"]:,} readings ({summary["daytime_rows"]:,} daytime, {summary["nighttime_rows"]:,} night)'
-            f"</div>"
-        )
-    with dl_col:
-        csv_bytes = scored_df.to_csv(index=False).encode("utf-8")
-        st.download_button(
-            label="Download Results",
-            data=csv_bytes,
-            file_name=f"{download_stem}_results.csv",
-            mime="text/csv",
-            width="stretch",
-            key="download_batch_csv_btn",
-        )
-
+    # ── BOTTOM HIDDEN DRAWER: Optional Batch CSV Demo Tool (Collapsed by Default) ──
     st.markdown('<div style="height:0.35rem;"></div>', unsafe_allow_html=True)
-
-    if summary["has_actual"]:
-        fd = summary["full_day_metrics"]
-        dt_m = summary["daytime_metrics"]
-        hero = dt_m if dt_m is not None else fd
-        k1, k2, k3, k4 = st.columns(4, gap="small")
-        with k1:
-            render_kpi_card(
-                "Daytime Error (RMSE)",
-                f"{hero['rmse_kw']:,.2f}",
-                "kW",
-                f"Across {summary['daytime_rows']:,} sunlit intervals",
-                theme=theme,
-            )
-        with k2:
-            render_kpi_card(
-                "Accuracy Score (R²)",
-                f"{hero['r2']:.4f}",
-                "",
-                f"{hero['r2'] * 100:.1f}% of power swing explained",
-                theme=theme,
-                variant="accent",
-            )
-        with k3:
-            alert_cnt = int(summary["alert_count"])
-            render_kpi_card(
-                "Fault Alerts (>15% Drop)",
-                f"{alert_cnt:,}",
-                "alerts",
-                f"Est. {summary['lost_energy_mwh']:,.2f} MWh energy lost",
-                theme=theme,
-                variant="alert" if alert_cnt > 0 else "default",
-            )
-        with k4:
-            render_kpi_card(
-                "Total Energy (MWh)",
-                f"{summary['estimated_energy_mwh']:,.2f}",
-                "MWh",
-                f"Peak forecast: {summary['peak_predicted_kw']:,.0f} kW",
-                theme=theme,
-            )
-
-        day_mae_txt = (
-            f" · Daytime Avg Error: <b>{dt_m['mae_kw']:,.2f} kW</b>"
-            if dt_m is not None
-            else ""
-        )
-        _render_html(
-            f'<div class="quiet-summary">'
-            f'Full-day stats ({summary["total_rows"]:,} readings): '
-            f'Avg Error <b>{fd["mae_kw"]:,.2f} kW</b> · '
-            f'RMSE <b>{fd["rmse_kw"]:,.2f} kW</b> · '
-            f'Accuracy (R²) <b>{fd["r2"]:.4f}</b>{day_mae_txt}'
-            f"</div>"
-        )
-    else:
-        k1, k2, k3, k4 = st.columns(4, gap="small")
-        with k1:
-            render_kpi_card("Readings", f"{summary['total_rows']:,}", "", "15-minute intervals", theme=theme)
-        with k2:
-            render_kpi_card("Daytime Readings", f"{summary['daytime_rows']:,}", "", "Active sunlight slots", theme=theme)
-        with k3:
-            render_kpi_card("Peak Forecast", f"{summary['peak_predicted_kw']:,.0f}", "kW", "Highest predicted output", theme=theme, variant="accent")
-        with k4:
-            render_kpi_card("Total Energy (MWh)", f"{summary['estimated_energy_mwh']:,.2f}", "MWh", "Estimated total yield", theme=theme)
-
-    ts_fig = go.Figure()
-    if summary["has_actual"]:
-        ts_fig.add_trace(
-            go.Scatter(
-                x=scored_df["DATE_TIME"],
-                y=scored_df["AC_POWER"],
-                mode="lines",
-                name="Actual Power",
-                line=dict(color=theme["secondary_line"], width=1.8, dash="dash"),
-                hovertemplate="Actual: <b>%{y:,.1f} kW</b><extra></extra>",
-            )
-        )
-
-    ts_fig.add_trace(
-        go.Scatter(
-            x=scored_df["DATE_TIME"],
-            y=scored_df["PREDICTED_AC_POWER_KW"],
-            mode="lines",
-            name="Predicted Power",
-            line=dict(color=theme["accent"], width=2.2),
-            customdata=np.stack(
-                [scored_df["IRRADIATION"], scored_df["MODULE_TEMPERATURE"]],
-                axis=-1,
-            ),
-            hovertemplate=(
-                "Predicted: <b>%{y:,.1f} kW</b><br>"
-                "Sunlight: %{customdata[0]:.2f} kW/m² · Panel Temp: %{customdata[1]:.1f}°C"
-                "<extra></extra>"
-            ),
-        )
-    )
-
-    if summary["has_actual"] and summary["alert_count"] > 0:
-        alert_pts = scored_df.loc[scored_df["MAINTENANCE_ALERT"]]
-        ts_fig.add_trace(
-            go.Scatter(
-                x=alert_pts["DATE_TIME"],
-                y=alert_pts["AC_POWER"],
-                mode="markers",
-                name="Fault Alert (>15% Drop)",
-                marker=dict(color=theme["alert"], size=7, symbol="x"),
-                customdata=np.stack(
-                    [alert_pts["LOST_CAPACITY_KW"], alert_pts["DEFICIT_PCT"]],
-                    axis=-1,
-                ),
-                hovertemplate=(
-                    "<b>Fault Alert</b><br>"
-                    "Power Lost: <b>%{customdata[0]:,.1f} kW</b> (-%{customdata[1]:.1f}%)"
-                    "<extra></extra>"
-                ),
-            )
-        )
-
-    ts_fig.update_layout(
-        title=dict(
-            text="Actual vs. Predicted Plant Power",
-            x=0.0,
-            xanchor="left",
-            y=0.97,
-            yanchor="top",
-            font=dict(size=13.5, color=theme["text"], family="Inter, sans-serif"),
-        ),
-        paper_bgcolor=theme["card"],
-        plot_bgcolor=theme["plot_bg"],
-        font=dict(color=theme["text"], family="Inter, sans-serif", size=12),
-        height=430,
-        margin=dict(l=56, r=20, t=92, b=46),
-        hovermode="x unified",
-        hoverlabel=dict(
-            bgcolor=theme["card"],
-            bordercolor=theme["border"],
-            font=dict(color=theme["text"], size=11.5, family="Inter, sans-serif"),
-        ),
-        legend=dict(
-            orientation="h",
-            yanchor="bottom",
-            y=1.03,
-            xanchor="left",
-            x=0.0,
-            bgcolor="rgba(0,0,0,0)",
-            font=dict(size=11.5, color=theme["muted"], family="Inter, sans-serif"),
-        ),
-    )
-    ts_fig.update_xaxes(
-        title_text="Date & Time",
-        showgrid=True,
-        gridcolor=theme["grid"],
-        linecolor=theme["border"],
-        tickcolor=theme["border"],
-        tickfont=dict(color=theme["muted"], size=11, family="JetBrains Mono, monospace"),
-        title_font=dict(color=theme["muted"], size=11.5, family="Inter, sans-serif"),
-        rangeslider=dict(
-            visible=True,
-            thickness=0.045,
-            bgcolor=theme["plot_bg"],
-            bordercolor=theme["border"],
-            borderwidth=1,
-        ),
-    )
-    ts_fig.update_yaxes(
-        title_text="Plant Power (kW)",
-        showgrid=True,
-        gridcolor=theme["grid"],
-        linecolor=theme["border"],
-        tickcolor=theme["border"],
-        zeroline=True,
-        zerolinecolor=theme["border"],
-        tickfont=dict(color=theme["muted"], size=11, family="JetBrains Mono, monospace"),
-        title_font=dict(color=theme["muted"], size=11.5, family="Inter, sans-serif"),
-    )
-
-    with st.container(key="batch_chart_card"):
-        st.plotly_chart(ts_fig, theme=None)
-
-    if summary["has_actual"]:
-        _render_html(
-            f'<div class="section-heading">Fault Alerts (More Than {int(UNDERPERFORMANCE_THRESHOLD * 100)}% Below Expected Power)</div>'
-        )
-        alert_table = extract_alert_table(scored_df)
-        if alert_table.empty:
-            _render_html(
-                f'<div class="quiet-summary">No inverter fault alerts detected during bright daytime hours (sunlight above {BATCH_ALERT_MIN_IRRAD:.2f} kW/m²).</div>'
-            )
-        else:
-            shown_cnt = min(len(alert_table), 250)
-            prefix = (
-                f"Showing top {shown_cnt:,} of {len(alert_table):,} flagged intervals"
-                if len(alert_table) > 250
-                else f"Showing {len(alert_table):,} flagged intervals"
-            )
-            st.caption(
-                f"{prefix} sorted by highest power loss "
-                f"(total estimated energy lost: {summary['lost_energy_mwh']:,.2f} MWh; Download Results exports all rows)."
-            )
-            render_fault_alerts_html_table(alert_table, max_rows=250)
+    render_batch_csv_drawer(predictor=predictor, theme=theme)
 
 
-def render_tab3_model_accuracy(
-    predictor: SolarPowerPredictor,
-    theme: dict[str, Any],
-    theme_key: str,
-) -> None:
-    """Render Tab 3: Model Accuracy (Theme-Synced Full-Width Layout)."""
-    model_cfg, split_meta = get_metadata()
-    win = model_cfg["winning_architecture"]
-    splits = {s["split"]: s for s in split_meta["splits"]}
-    tr = splits["Train (70%)"]
-    va = splits["Validation (15%)"]
-    te = splits["Test Unseen (15%)"]
-
-    _render_html(
-        '<div class="section-heading">Model Comparison — Plant 1 Unseen Test Days</div>'
-    )
-
-    bench_rows = [
-        ("Previous-Step Baseline", "1,218.70", "2,325.33", "0.9200", "2,196.45", "3,121.74", "0.8456", "—", "-238.6%", False),
-        ("Linear Regression", "448.03", "686.68", "0.9930", "673.47", "905.79", "0.9870", "+70.5%", "—", False),
-        ("Compact Neural Network", "232.76", "481.45", "0.9966", "419.49", "646.35", "0.9934", "+79.3%", "+29.9%", True),
-        ("Wide Neural Network", "334.18", "620.95", "0.9943", "602.29", "833.61", "0.9890", "+73.3%", "+9.6%", False),
-    ]
-    trs = []
-    for name, f_mae, f_rmse, f_r2, d_mae, d_rmse, d_r2, vs_p, vs_l, is_best in bench_rows:
-        row_cls = ' class="bench-winner"' if is_best else ""
-        label_html = f'{name}<span class="best-pill">BEST</span>' if is_best else name
-        trs.append(
-            f"<tr{row_cls}>"
-            f"<td>{label_html}</td>"
-            f"<td>{f_mae}</td><td>{f_rmse}</td><td>{f_r2}</td>"
-            f"<td>{d_mae}</td><td>{d_rmse}</td><td>{d_r2}</td>"
-            f"<td>{vs_p}</td><td>{vs_l}</td>"
-            f"</tr>"
-        )
-
-    _render_html(
-        f"""
-        <div class="bench-wrap">
-            <table class="bench-table">
-                <thead>
-                    <tr>
-                        <th>Model</th>
-                        <th>Full MAE</th>
-                        <th>Full RMSE</th>
-                        <th>Full R²</th>
-                        <th>Day MAE</th>
-                        <th>Day RMSE</th>
-                        <th>Day R²</th>
-                        <th>vs. Baseline</th>
-                        <th>vs. Linear</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {"".join(trs)}
-                </tbody>
-            </table>
-        </div>
-        <div class="takeaway-strip">
-            <b style="color:{theme['accent_text']};">Why the compact neural network won:</b>
-            It captures curved sunlight-to-power and heat-loss patterns far more accurately than linear or previous-step baselines, while staying small enough to avoid the extra training noise seen in the wider network.
-        </div>
-        """
-    )
-
-    figs = get_tab3_themed_figures(predictor, theme_key)
-
-    with st.container(key="chart_card_1"):
-        st.plotly_chart(figs["loss"], theme=None)
-        st.caption(
-            "The compact network smoothly reaches its lowest validation error at epoch 217, while the wider network shows noisier error swings."
-        )
-
-    with st.container(key="chart_card_2"):
-        st.plotly_chart(figs["forecast"], theme=None)
-        st.caption(
-            "Across five unseen days, predictions follow midday cloud dips closely and stay at exact zero power overnight."
-        )
-
-    with st.container(key="chart_card_3"):
-        st.plotly_chart(figs["residuals"], theme=None)
-        st.caption(
-            "Most Plant 1 errors occur during rapid cloud spikes; on Plant 2, healthy 22-inverter intervals stay accurate while partial inverter outages stand out clearly."
-        )
-
-    with st.expander("Technical Verification & Zero-Leakage Details", expanded=False):
-        t1, t2 = st.columns(2, gap="medium")
-        with t1:
-            st.markdown(
-                f"""
-                **Model Checkpoint & Architecture**
-                - Saved checkpoint: `models/solar_ann_best.pt` (`{win['name']}`)
-                - Architecture: `{win['architecture']}` ({win['trainable_params']} trainable parameters, ReLU)
-                - Best validation epoch: `{win['best_epoch']}` of `{win['epochs_ran']}` (Val RMSE `{win['val_metrics']['rmse_kw']:.2f} kW`, seed `{model_cfg['seed']}`)
-                - Feature scalers: `models/x_scaler.joblib` & `models/y_scaler.joblib` (fit strictly on `{model_cfg['scalers']['train_rows']:,}` training rows)
-                - Nighttime zero guard: exact `0.0000 kW` max night test error (eliminated `{win['nighttime_max_abs_raw_kw']:.1f} kW` raw drift)
-                """
-            )
-        with t2:
-            st.markdown(
-                f"""
-                **Chronological Zero-Leakage Splits (Plant 1: 3,157 Rows)**
-                - Train (70% · `{tr['rows']:,}` rows): `{tr['start_timestamp']}` to `{tr['end_timestamp']}`
-                - Validation (15% · `{va['rows']:,}` rows): `{va['start_timestamp']}` to `{va['end_timestamp']}`
-                - Unseen Test (15% · `{te['rows']:,}` rows): `{te['start_timestamp']}` to `{te['end_timestamp']}`
-                - Model inputs (5): `IRRADIATION`, `AMBIENT_TEMPERATURE`, `MODULE_TEMPERATURE`, `hour_sin`, `hour_cos`
-                - Automated test suite: `tests/test_app_integration.py` & `tests/test_agentic_pipeline.py`
-                """
-            )
-
-
-def render_tab4_ai_assistant(theme: dict[str, Any]) -> None:
-    """Render Tab 4: AI Assistant (Theme-Synced Full-Width Layout)."""
+def render_tab2_ai_assistant(theme: dict[str, Any]) -> None:
+    """Render Tab 2: AI Assistant (Minimal MCP + Local ChromaDB RAG Screen)."""
     load_dotenv(ROOT_DIR / ".env", override=False)
     has_gemini_key = bool(os.getenv("GEMINI_API_KEY", "").strip())
     if not has_gemini_key:
@@ -2783,7 +2485,7 @@ def render_tab4_ai_assistant(theme: dict[str, Any]) -> None:
         with note_col:
             _render_html(
                 f'<div style="font-size:0.83rem; color:{theme["muted"]}; padding-top:0.55rem;">'
-                "Uses live weather data, our trained solar forecast model, and local engineering manuals to answer with citations."
+                "Uses live weather data, our trained SolarBrain forecast model, and local engineering manuals to answer with citations."
                 "</div>"
             )
 
@@ -2914,7 +2616,7 @@ def render_tab4_ai_assistant(theme: dict[str, Any]) -> None:
             )
             st.markdown(
                 f"""
-                - **Live Tool Server (MCP):** Connects over standard MCP client-server sessions to 5 live tools: live weather forecast, panel temperature estimator, trained PyTorch solar power predictor, inverter fault checker, and local reference search.
+                - **Live Tool Server (MCP):** Connects over standard MCP client-server sessions to 5 live tools: live weather forecast, panel temperature estimator, trained PyTorch SolarBrain predictor, inverter fault checker, and local reference search.
                 - **Engineering Knowledge Base (RAG):** Searches 3 local solar engineering guides (inverter maintenance & safety, thermal efficiency physics, and Malaysia Solar ATAP dispatch rules) using a local vector database so every recommendation cites its source.
                 - **Automatic Model Fallback:** {model_chain_desc}.
                 """
@@ -2940,7 +2642,7 @@ def render_tab4_ai_assistant(theme: dict[str, Any]) -> None:
                 st.success(
                     f"Connected ({handshake.get('handshake_ms', 0.0):.0f} ms) · "
                     f"{len(tools_list)} live tools discovered · "
-                    f"Model `{meta.get('model_name', 'SolarBrain_v1_compact')}` verified."
+                    f"Model `{meta.get('model_name', 'SolarBrain')}` verified."
                 )
                 st.caption("Tools: " + ", ".join(f"`{t}`" for t in tools_list))
             else:
@@ -2973,17 +2675,13 @@ def main() -> None:
         ripple_id=int(st.session_state["theme_ripple_id"]),
     )
 
-    active_tab = render_top_navigation()
+    active_tab = render_top_navigation(theme)
 
     with st.container(key=f"tab_stage_{active_tab}"):
         if active_tab == "live_forecast":
             render_tab1_live_forecast(predictor, live=live, theme=theme)
-        elif active_tab == "real_data":
-            render_tab2_real_data(predictor, theme=theme)
-        elif active_tab == "model_accuracy":
-            render_tab3_model_accuracy(predictor, theme=theme, theme_key=theme_key)
         else:
-            render_tab4_ai_assistant(theme=theme)
+            render_tab2_ai_assistant(theme=theme)
 
 
 if __name__ == "__main__":

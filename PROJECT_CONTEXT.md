@@ -17,10 +17,11 @@
 3. **Timestamp Parsing:** Explicitly parse `Plant_1_Generation_Data.csv` using `format='%d-%m-%Y %H:%M'` before inner-joining with weather data on `DATE_TIME`.
 4. **Missing Slots:** Drop missing 15-minute intervals rather than interpolating across multi-hour gaps.
 5. **Partitioning & Zero Data Leakage:** Strictly use **chronological 70% train / 15% validation / 15% held-out test splits** (no random shuffling across timestamps). Fit all scalers (`StandardScaler`) ONLY on the training split.
-6. **Input Features (5):** `IRRADIATION`, `AMBIENT_TEMPERATURE`, `MODULE_TEMPERATURE`, `hour_sin`, `hour_cos`.
-7. **Evaluation & Baselines:** Benchmark the trained MLP ANN against **Persistence** (`P(t) = P(t - 1)`) and **Linear Regression** using **RMSE**, **MAE**, and **R²** on **BOTH** full-day and daytime-only (`IRRADIATION > 0`) held-out test slices.
-8. **Live MCP Bridge:** Estimate `MODULE_TEMPERATURE` from live Open-Meteo `AMBIENT_TEMPERATURE` and irradiance via the NOCT formula (`T_mod = T_amb + ((NOCT - 20) / 800) * G`) before invoking the trained ANN.
-9. **Weekly Cadence:** Mandatory Wednesday progress updates (max 2 minutes, max 3 slides) every week from **9 Dec 2026** until **6 Jan 2027**.
+6. **Single Verified ANN & Input Features (5):** One clean PyTorch MLP class `SolarBrain` (`5 -> 16 -> 16 -> 1`, 385 trainable parameters, ReLU, saved as `models/solar_ann_best.pt`) taking `IRRADIATION`, `AMBIENT_TEMPERATURE`, `MODULE_TEMPERATURE`, `hour_sin`, `hour_cos`, with a nighttime physics guard (`0.0 kW` when `IRRADIATION <= 1e-4`).
+7. **Evaluation & Baselines:** Benchmark `SolarBrain` against **Persistence** (`P(t) = P(t - 1)`) and **Linear Regression** using **RMSE**, **MAE**, and **R²** on **BOTH** full-day and daytime-only (`IRRADIATION > 0`) held-out test slices, plus Plant 2 cross-plant error analysis — saved in `docs/model_evaluation.md` and `docs/figures/` for slides and final report.
+8. **Streamlined 2-Tab Dashboard (`src/app/app.py`):** Minimal 2-tab Pixelated Solar UI (`Live Forecast` with 4 scenario presets, NOCT toggle, fault check, 24h cycle curve, and a collapsed-by-default `Batch Test on Unseen CSV (Optional Demo Tool)` drawer; plus `AI Assistant` backed by live MCP + local ChromaDB RAG).
+9. **Live MCP Bridge:** Estimate `MODULE_TEMPERATURE` from live Open-Meteo `AMBIENT_TEMPERATURE` and irradiance via the NOCT formula (`T_mod = T_amb + ((NOCT - 20) / 800) * G`) before invoking the trained ANN.
+10. **Weekly Cadence:** Mandatory Wednesday progress updates (max 2 minutes, max 3 slides) every week from **9 Dec 2026** until **6 Jan 2027**.
 
 ## Non-Negotiable Rubric Rules
 1. **Genuine Model Training (35 marks):** Must train our own ANN (PyTorch or TensorFlow/Keras MLP) on the prepared PV dataset. Never fake outputs or substitute an LLM/API call for the forecasting model.

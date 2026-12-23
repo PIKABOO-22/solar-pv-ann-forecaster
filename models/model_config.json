@@ -43,10 +43,10 @@
     "y_mean_kw": 6852.198719,
     "y_scale_kw": 8776.80726
   },
-  "selection_criterion": "Lowest Validation RMSE (kW) with best-val-MSE checkpointing",
-  "winning_model_name": "SolarBrain_v1_compact",
+  "selection_criterion": "Best-validation-MSE checkpointing with early stopping",
+  "winning_model_name": "SolarBrain",
   "winning_architecture": {
-    "name": "SolarBrain_v1_compact",
+    "name": "SolarBrain",
     "architecture": "5 -> 16 -> 16 -> 1",
     "input_dim": 5,
     "hidden_dims": [
@@ -55,7 +55,7 @@
     ],
     "dropout": 0.0,
     "trainable_params": 385,
-    "checkpoint_file": "solar_ann_v1_compact.pt",
+    "checkpoint_file": "solar_ann_best.pt",
     "epochs_ran": 257,
     "best_epoch": 217,
     "best_val_mse_scaled": 0.00228301,
@@ -68,6 +68,11 @@
       "mae_kw": 232.755,
       "rmse_kw": 481.4531,
       "r2": 0.996572
+    },
+    "test_daytime_metrics": {
+      "mae_kw": 419.49,
+      "rmse_kw": 646.3463,
+      "r2": 0.993379
     },
     "nighttime_max_abs_raw_kw": 123.9556,
     "nighttime_max_abs_guarded_kw": 0.0
@@ -89,63 +94,6 @@
       "mae_kw": 443.6685,
       "rmse_kw": 624.7595,
       "r2": 0.994083
-    }
-  },
-  "candidates": {
-    "SolarBrain_v1_compact": {
-      "name": "SolarBrain_v1_compact",
-      "architecture": "5 -> 16 -> 16 -> 1",
-      "input_dim": 5,
-      "hidden_dims": [
-        16,
-        16
-      ],
-      "dropout": 0.0,
-      "trainable_params": 385,
-      "checkpoint_file": "solar_ann_v1_compact.pt",
-      "epochs_ran": 257,
-      "best_epoch": 217,
-      "best_val_mse_scaled": 0.00228301,
-      "val_metrics": {
-        "mae_kw": 218.2113,
-        "rmse_kw": 417.8734,
-        "r2": 0.997353
-      },
-      "test_metrics": {
-        "mae_kw": 232.755,
-        "rmse_kw": 481.4531,
-        "r2": 0.996572
-      },
-      "nighttime_max_abs_raw_kw": 123.9556,
-      "nighttime_max_abs_guarded_kw": 0.0
-    },
-    "SolarBrain_v2_wide": {
-      "name": "SolarBrain_v2_wide",
-      "architecture": "5 -> 64 -> 32 -> 16 -> 1 (Dropout 0.1)",
-      "input_dim": 5,
-      "hidden_dims": [
-        64,
-        32,
-        16
-      ],
-      "dropout": 0.1,
-      "trainable_params": 3009,
-      "checkpoint_file": "solar_ann_v2_wide.pt",
-      "epochs_ran": 59,
-      "best_epoch": 19,
-      "best_val_mse_scaled": 0.00362725,
-      "val_metrics": {
-        "mae_kw": 292.1451,
-        "rmse_kw": 524.4524,
-        "r2": 0.995831
-      },
-      "test_metrics": {
-        "mae_kw": 334.1797,
-        "rmse_kw": 620.9454,
-        "r2": 0.994298
-      },
-      "nighttime_max_abs_raw_kw": 341.5181,
-      "nighttime_max_abs_guarded_kw": 0.0
     }
   }
 }

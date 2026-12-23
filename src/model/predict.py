@@ -1,18 +1,19 @@
 """
-Reusable Inference Helper & PyTorch Architecture Definitions for SolarBrain ANN.
+Reusable Inference Helper & PyTorch Architecture for SolarBrain ANN.
 
-Designed to be imported directly by:
+Single verified neural network: SolarBrain (5 -> 16 -> 16 -> 1, 385 parameters).
+
+Imported directly by:
   - src/model/train.py
   - src/model/evaluate.py
-  - src/app/ (Week 12 Vibe-Coded Dashboard)
-  - src/mcp_server/ (Week 13 Agentic AI MCP Server)
+  - src/app/app.py (Streamlit Dashboard)
+  - src/mcp_server/solar_mcp_server.py (Agentic AI MCP Server)
 """
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Sequence
 
 import joblib
 import numpy as np
@@ -35,32 +36,28 @@ TARGET_COL = "AC_POWER"
 DEFAULT_IRRAD_THRESHOLD = 1e-4
 
 
-class SolarMLP(nn.Module):
-    """Configurable Multi-Layer Perceptron for solar PV AC power forecasting."""
+class SolarBrain(nn.Module):
+    """
+    Compact Multi-Layer Perceptron for Plant 1 solar PV AC power forecasting.
 
-    def __init__(
-        self,
-        input_dim: int = 5,
-        hidden_dims: Sequence[int] = (64, 32, 16),
-        dropout: float = 0.0,
-    ) -> None:
+    Architecture: 5 -> 16 -> 16 -> 1 (385 trainable parameters, ReLU activations)
+      - Input (5):  IRRADIATION, AMBIENT_TEMPERATURE, MODULE_TEMPERATURE, hour_sin, hour_cos
+      - Hidden 1:   16 neurons + ReLU
+      - Hidden 2:   16 neurons + ReLU
+      - Output (1): Standardized plant AC_POWER (inverse-scaled to kW at inference)
+    """
+
+    def __init__(self, input_dim: int = 5, hidden_dim: int = 16) -> None:
         super().__init__()
         self.input_dim = int(input_dim)
-        self.hidden_dims = [int(h) for h in hidden_dims]
-        self.dropout = float(dropout)
-
-        layers: list[nn.Module] = []
-        in_features = self.input_dim
-        for idx, h_dim in enumerate(self.hidden_dims):
-            layers.append(nn.Linear(in_features, h_dim))
-            layers.append(nn.ReLU())
-            # Apply light dropout on wider hidden layers, keeping final bottleneck clean
-            if self.dropout > 0.0 and idx < len(self.hidden_dims) - 1:
-                layers.append(nn.Dropout(p=self.dropout))
-            in_features = h_dim
-
-        layers.append(nn.Linear(in_features, 1))
-        self.network = nn.Sequential(*layers)
+        self.hidden_dim = int(hidden_dim)
+        self.network = nn.Sequential(
+            nn.Linear(self.input_dim, self.hidden_dim),
+            nn.ReLU(),
+            nn.Linear(self.hidden_dim, self.hidden_dim),
+            nn.ReLU(),
+            nn.Linear(self.hidden_dim, 1),
+        )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.network(x)
@@ -89,7 +86,7 @@ def apply_physics_guard(
 
 
 def compute_cyclical_time(fractional_hour: float | np.ndarray | pd.Series) -> tuple:
-    """Compute (hour_sin, hour_cos) from fractional hour in [0, 24)."""
+    """Compute cyclical (hour_sin, hour_cos) from fractional hour in [0, 24)."""
     angle = 2.0 * np.pi * np.asarray(fractional_hour, dtype=np.float64) / 24.0
     return np.sin(angle), np.cos(angle)
 
@@ -115,8 +112,8 @@ def estimate_module_temperature(
 
 class SolarPowerPredictor:
     """
-    Production inference wrapper that loads saved scalers, model config, and
-    PyTorch weights to produce zero-leakage, physics-guarded AC_POWER predictions.
+    Production inference wrapper that loads saved train-only StandardScalers,
+    model config, and SolarBrain weights to produce physics-guarded AC_POWER forecasts.
     """
 
     def __init__(
@@ -146,10 +143,10 @@ class SolarPowerPredictor:
         self.y_scaler = joblib.load(self.y_scaler_path)
 
         arch = self.config["winning_architecture"]
-        self.model = SolarMLP(
-            input_dim=int(arch["input_dim"]),
-            hidden_dims=arch["hidden_dims"],
-            dropout=float(arch.get("dropout", 0.0)),
+        hidden_dims = arch.get("hidden_dims", [16, 16])
+        self.model = SolarBrain(
+            input_dim=int(arch.get("input_dim", len(self.feature_cols))),
+            hidden_dim=int(hidden_dims[0]),
         ).to(self.device)
 
         state_dict = torch.load(
@@ -194,7 +191,7 @@ class SolarPowerPredictor:
         hour_cos from DATE_TIME if cyclical columns are not yet present.
         """
         work_df = df.copy()
-        if ("hour_sin" not in work_df.columns or "hour_cos" not in work_df.columns):
+        if "hour_sin" not in work_df.columns or "hour_cos" not in work_df.columns:
             if "DATE_TIME" not in work_df.columns:
                 raise ValueError(
                     "DataFrame must contain either ('hour_sin', 'hour_cos') or 'DATE_TIME'."
@@ -261,7 +258,7 @@ class SolarPowerPredictor:
 
 
 def load_predictor(models_dir: Path | None = None) -> SolarPowerPredictor:
-    """Convenience loader for the winning SolarBrain model and scalers."""
+    """Convenience loader for the trained SolarBrain model and scalers."""
     base = models_dir or MODELS_DIR
     return SolarPowerPredictor(
         model_path=base / "solar_ann_best.pt",

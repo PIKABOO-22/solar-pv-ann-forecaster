@@ -66,7 +66,8 @@ class TestSolarBrainAgenticPipeline(unittest.TestCase):
         )
 
         meta = probe["model_metadata"]
-        self.assertEqual(meta["model_name"], "SolarBrain_v1_compact")
+        self.assertEqual(meta["model_name"], "SolarBrain")
+        self.assertEqual(meta["architecture"], "5 -> 16 -> 16 -> 1")
         self.assertEqual(meta["trainable_params"], 385)
         self.assertAlmostEqual(meta["test_metrics"]["rmse_kw"], 481.45, delta=0.10)
         self.assertAlmostEqual(meta["test_metrics"]["r2"], 0.9966, delta=0.0002)
@@ -162,7 +163,8 @@ class TestSolarBrainAgenticPipeline(unittest.TestCase):
         self.assertTrue(out["health"]["alert"])
         self.assertEqual(out["health"]["status"], "maintenance_alert")
         self.assertGreater(out["health"]["deficit_pct"], 80.0)
-        self.assertEqual(out["meta"]["model_name"], "SolarBrain_v1_compact")
+        self.assertEqual(out["day"]["model_name"], "SolarBrain")
+        self.assertEqual(out["meta"]["model_name"], "SolarBrain")
 
     def test_3_chromadb_rag_retrieves_source_traceable_engineering_chunks(self) -> None:
         """ChromaDB RAG returns ranked, source-traceable excerpts for O&M, Solar ATAP, and thermal queries."""
@@ -209,7 +211,7 @@ class TestSolarBrainAgenticPipeline(unittest.TestCase):
             trace_slug="verified_test_dropout",
         )
 
-        self.assertIn(trace["mode"], {"gemini_agent", "deterministic_mcp_fallback"})
+        self.assertEqual(trace["mode"], "deterministic_mcp_fallback")
         self.assertEqual(set(trace["mcp_tools_discovered"]), EXPECTED_MCP_TOOLS)
         self.assertGreaterEqual(len(trace["steps"]), 3)
 

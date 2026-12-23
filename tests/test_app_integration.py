@@ -2,11 +2,13 @@
 Automated Verification & Integration Test Suite for SolarBrain Streamlit App.
 
 Verifies (SMJE 3203 Rubric — Code Verification & Testing):
-  1. SolarPowerPredictor loads cleanly and outputs exact 0.0 kW at nighttime across hours.
-  2. Daytime predictions increase monotonically with irradiance and stay >= 0 under extreme temperatures.
+  1. Single-model SolarBrain contract (5 -> 16 -> 16 -> 1, 385 params) loads cleanly
+     and outputs exact 0.0 kW at nighttime across hours.
+  2. Daytime predictions increase monotonically with irradiance and stay >= 0 under extreme temps.
   3. Batch inference on data/processed/test_unseen.csv reproduces verified Full-Day RMSE (~481.45 kW) & R² (~0.9966).
   4. The >15% maintenance alert logic flags daytime inverter dropouts without false-triggering at night.
-  5. Headless Streamlit AppTest renders all 4 tabs of src/app/app.py with zero runtime exceptions.
+  5. Headless Streamlit AppTest renders the streamlined 2-tab app (Live Forecast + hidden CSV drawer,
+     AI Assistant) with zero runtime exceptions and zero live Gemini API calls.
 """
 
 from __future__ import annotations
@@ -34,7 +36,7 @@ from src.model.predict import (  # noqa: E402
 
 
 class TestSolarBrainAppIntegration(unittest.TestCase):
-    """End-to-end verification tests for trained ANN inference and dashboard logic."""
+    """End-to-end verification tests for single-model ANN inference and 2-tab dashboard logic."""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -43,10 +45,13 @@ class TestSolarBrainAppIntegration(unittest.TestCase):
         cls.plant2_csv_path = ROOT_DIR / "data" / "processed" / "plant2_eval.csv"
 
     def test_1_predictor_loads_and_nighttime_zero_guard(self) -> None:
-        """Predictor loads saved weights cleanly and outputs exact 0.0 kW at nighttime across hours."""
+        """Single SolarBrain model loads cleanly and outputs exact 0.0 kW at nighttime across hours."""
         arch = self.predictor.config["winning_architecture"]
-        self.assertEqual(arch["name"], "SolarBrain_v1_compact")
+        self.assertEqual(self.predictor.config["winning_model_name"], "SolarBrain")
+        self.assertEqual(arch["name"], "SolarBrain")
+        self.assertEqual(arch["architecture"], "5 -> 16 -> 16 -> 1")
         self.assertEqual(arch["trainable_params"], 385)
+        self.assertNotIn("candidates", self.predictor.config)
 
         test_hours = [0.0, 2.25, 5.5, 12.0, 19.75, 23.75]
         ambient_temps = [18.0, 26.5, 35.0]
@@ -214,13 +219,28 @@ class TestSolarBrainAppIntegration(unittest.TestCase):
         self.assertTrue((alert_tbl["DEFICIT_PCT"] >= 15.0).all())
 
     def test_5_headless_streamlit_app_renders_cleanly(self) -> None:
-        """Streamlit AppTest loads src/app/app.py and navigates all 4 icon tabs without exceptions."""
+        """Streamlit AppTest loads the 2-tab src/app/app.py, tests Tab 1 presets & CSV drawer, and switches to Tab 2."""
         from streamlit.testing.v1 import AppTest
 
         at = AppTest.from_file(str(ROOT_DIR / "src" / "app" / "app.py"))
         at.run(timeout=30)
         self.assertEqual(len(at.exception), 0, msg=f"Tab 1 exceptions: {at.exception}")
         self.assertEqual(at.session_state["active_tab"], "live_forecast")
+
+        # Verify streamlined 2-tab navigation (only live_forecast and ai_assistant exist)
+        nav_keys = {b.key for b in at.button if b.key and b.key.startswith("nav_btn_")}
+        self.assertEqual(nav_keys, {"nav_btn_live_forecast", "nav_btn_ai_assistant"})
+
+        # Verify hidden CSV demo drawer exists on Tab 1 and loads Plant 2 / Plant 1 samples cleanly
+        expander_labels = [e.label for e in at.expander]
+        self.assertIn("Batch Test on Unseen CSV (Optional Demo Tool)", expander_labels)
+        at.button(key="sample_p2_btn").click().run(timeout=30)
+        self.assertEqual(len(at.exception), 0, msg=f"Plant 2 drawer exceptions: {at.exception}")
+        self.assertEqual(at.session_state["demo_dataset_choice"], "plant2_stress")
+
+        at.button(key="sample_p1_btn").click().run(timeout=30)
+        self.assertEqual(len(at.exception), 0, msg=f"Plant 1 drawer exceptions: {at.exception}")
+        self.assertEqual(at.session_state["demo_dataset_choice"], "plant1_test")
 
         # Click Night preset and verify irradiation hits 0.0 and Night Standby renders cleanly
         at.button(key="preset_btn_night").click().run(timeout=30)
@@ -232,8 +252,8 @@ class TestSolarBrainAppIntegration(unittest.TestCase):
         self.assertEqual(len(at.exception), 0, msg=f"Dropout preset exceptions: {at.exception}")
         self.assertTrue(bool(at.session_state["wf_actual_enabled"]))
 
-        # Navigate across the remaining 3 icon tabs via session_state-backed nav buttons
-        for tab_id in ("real_data", "model_accuracy", "ai_assistant", "live_forecast"):
+        # Navigate to Tab 2 (AI Assistant) and back to Tab 1 without calling live Gemini API
+        for tab_id in ("ai_assistant", "live_forecast"):
             at.button(key=f"nav_btn_{tab_id}").click().run(timeout=30)
             self.assertEqual(len(at.exception), 0, msg=f"Tab '{tab_id}' exceptions: {at.exception}")
             self.assertEqual(at.session_state["active_tab"], tab_id)

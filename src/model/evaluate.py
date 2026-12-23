@@ -1,7 +1,8 @@
 """
 Full Evaluation, Error Analysis & Figure Generation for SMJE 3203 AI Mini Project.
 
-Evaluates Persistence, Linear Regression, SolarBrain_v1_compact, and SolarBrain_v2_wide on:
+Evaluates Persistence, Linear Regression, and our single verified SolarBrain ANN
+(5 -> 16 -> 16 -> 1, 385 parameters) on:
   1. Plant 1 Held-Out Test Set — Full-Day
   2. Plant 1 Held-Out Test Set — Daytime-Only (IRRADIATION > 0)
   3. Plant 2 Cross-Plant Stress Test (Full-Day, Daytime-Only, and Stratified by Inverter Dropouts)
@@ -27,15 +28,12 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
-import torch
 
 from src.model.predict import (
     DEFAULT_IRRAD_THRESHOLD,
     FEATURE_COLS,
-    SolarMLP,
     SolarPowerPredictor,
     TARGET_COL,
-    apply_physics_guard,
 )
 
 
@@ -54,138 +52,83 @@ def compute_metrics(y_true: np.ndarray, y_pred: np.ndarray) -> dict[str, float]:
     return {"mae": mae, "rmse": rmse, "r2": r2}
 
 
-def load_candidate_mlp(
-    checkpoint_file: str,
-    hidden_dims: list[int],
-    dropout: float,
-) -> SolarMLP:
-    """Instantiate and load weights for a trained SolarMLP candidate."""
-    model = SolarMLP(
-        input_dim=len(FEATURE_COLS),
-        hidden_dims=hidden_dims,
-        dropout=dropout,
-    )
-    state = torch.load(
-        MODELS_DIR / checkpoint_file, map_location="cpu", weights_only=True
-    )
-    model.load_state_dict(state)
-    model.eval()
-    return model
-
-
-def predict_mlp_df(
-    model: SolarMLP,
-    df: pd.DataFrame,
-    x_scaler,
-    y_scaler,
-    apply_guard: bool = True,
-) -> np.ndarray:
-    """Run batch inference for a SolarMLP on a prepared DataFrame."""
-    X_raw = df[FEATURE_COLS].to_numpy(dtype=np.float64)
-    X_s = x_scaler.transform(X_raw)
-    with torch.no_grad():
-        pred_s = model(torch.tensor(X_s, dtype=torch.float32)).cpu().numpy()
-    pred_kw = y_scaler.inverse_transform(pred_s).reshape(-1)
-    if apply_guard:
-        pred_kw = apply_physics_guard(
-            pred_kw, X_raw[:, 0], irrad_threshold=DEFAULT_IRRAD_THRESHOLD
-        )
-    return pred_kw
-
-
 def generate_all_predictions(
     df: pd.DataFrame,
     prev_initial_ac_power: float,
     x_scaler,
-    y_scaler,
     lin_reg,
-    v1_model: SolarMLP,
-    v2_model: SolarMLP,
+    predictor: SolarPowerPredictor,
 ) -> dict[str, np.ndarray]:
-    """Compute predictions for all 4 benchmarked models on a dataset slice."""
+    """Compute predictions for Persistence, Linear Regression, and SolarBrain ANN."""
     y_true = df[TARGET_COL].to_numpy(dtype=np.float64)
     X_raw = df[FEATURE_COLS].to_numpy(dtype=np.float64)
     X_s = x_scaler.transform(X_raw)
 
     preds_persistence = np.concatenate([[prev_initial_ac_power], y_true[:-1]])
     preds_linear = lin_reg.predict(X_s).reshape(-1)
-    preds_v1 = predict_mlp_df(v1_model, df, x_scaler, y_scaler, apply_guard=True)
-    preds_v2 = predict_mlp_df(v2_model, df, x_scaler, y_scaler, apply_guard=True)
+    preds_ann = predictor.predict_dataframe(df, apply_guard=True)
 
     return {
         "Persistence": preds_persistence,
         "Linear Regression": preds_linear,
-        "SolarBrain v1 Compact": preds_v1,
-        "SolarBrain v2 Wide": preds_v2,
+        "SolarBrain ANN": preds_ann,
     }
 
 
-def plot_loss_curves(histories: dict, winner_name: str, out_path: Path) -> None:
-    """Plot high-resolution Train vs. Validation MSE loss curves for both MLPs."""
-    plt.rcParams.update({"font.size": 10.5, "axes.titlesize": 11.5})
-    fig, axes = plt.subplots(1, 2, figsize=(13.5, 5.2), dpi=300, sharey=True)
+def plot_loss_curves(histories: dict, out_path: Path) -> None:
+    """Plot high-resolution Train vs. Validation MSE convergence curve for SolarBrain."""
+    plt.rcParams.update({"font.size": 10.5, "axes.titlesize": 12.0})
+    fig, ax = plt.subplots(figsize=(9.5, 5.2), dpi=300)
 
-    specs = [
-        ("SolarBrain_v1_compact", "SolarBrain v1 Compact (5 → 16 → 16 → 1)"),
-        ("SolarBrain_v2_wide", "SolarBrain v2 Wide (5 → 64 → 32 → 16 → 1, Dropout 0.1)"),
-    ]
+    h = histories["SolarBrain"]
+    epochs = np.arange(1, len(h["train_losses"]) + 1)
+    train_l = np.array(h["train_losses"])
+    val_l = np.array(h["val_losses"])
+    best_ep = int(h["best_epoch"])
+    best_val = float(h["best_val_mse_scaled"])
 
-    for ax, (key, title) in zip(axes, specs):
-        h = histories[key]
-        epochs = np.arange(1, len(h["train_losses"]) + 1)
-        train_l = np.array(h["train_losses"])
-        val_l = np.array(h["val_losses"])
-        best_ep = int(h["best_epoch"])
-        best_val = float(h["best_val_mse_scaled"])
-
-        is_winner = key == winner_name
-        badge = " [WINNING MODEL]" if is_winner else ""
-
-        ax.plot(
-            epochs,
-            train_l,
-            label="Train MSE (scaled)",
-            color="#1f77b4",
-            linewidth=1.8,
-            alpha=0.9,
-        )
-        ax.plot(
-            epochs,
-            val_l,
-            label="Validation MSE (scaled)",
-            color="#d95f02",
-            linewidth=2.0,
-        )
-        ax.axvline(
-            best_ep,
-            color="#2ca02c",
-            linestyle="--",
-            linewidth=1.5,
-            label=f"Best Checkpoint (Epoch {best_ep}, MSE={best_val:.5f})",
-        )
-        ax.scatter(
-            [best_ep],
-            [best_val],
-            color="#2ca02c",
-            s=70,
-            zorder=5,
-            edgecolors="black",
-            linewidths=0.7,
-        )
-
-        ax.set_yscale("log")
-        ax.set_title(f"{title}{badge}", fontweight="bold")
-        ax.set_xlabel("Training Epoch")
-        ax.grid(True, which="both", linestyle=":", alpha=0.55)
-        ax.legend(loc="upper right", frameon=True, fontsize=9.2)
-
-    axes[0].set_ylabel("Mean Squared Error (Normalized Target, Log Scale)")
-    fig.suptitle(
-        "PyTorch MLP Convergence & Best-Validation-Loss Checkpointing (Plant 1)",
-        fontsize=13,
-        fontweight="bold",
-        y=0.99,
+    ax.plot(
+        epochs,
+        train_l,
+        label="Train MSE (scaled)",
+        color="#1f77b4",
+        linewidth=1.9,
+        alpha=0.9,
     )
+    ax.plot(
+        epochs,
+        val_l,
+        label="Validation MSE (scaled)",
+        color="#d95f02",
+        linewidth=2.1,
+    )
+    ax.axvline(
+        best_ep,
+        color="#2ca02c",
+        linestyle="--",
+        linewidth=1.5,
+        label=f"Best Checkpoint (Epoch {best_ep}, Val MSE={best_val:.5f})",
+    )
+    ax.scatter(
+        [best_ep],
+        [best_val],
+        color="#2ca02c",
+        s=75,
+        zorder=5,
+        edgecolors="black",
+        linewidths=0.7,
+    )
+
+    ax.set_yscale("log")
+    ax.set_title(
+        "SolarBrain ANN (5 → 16 → 16 → 1, 385 Params) — Convergence & Best-Val Checkpoint",
+        fontweight="bold",
+    )
+    ax.set_xlabel("Training Epoch")
+    ax.set_ylabel("Mean Squared Error (Normalized Target, Log Scale)")
+    ax.grid(True, which="both", linestyle=":", alpha=0.55)
+    ax.legend(loc="upper right", frameon=True, fontsize=9.5)
+
     fig.tight_layout()
     fig.savefig(out_path, dpi=300, bbox_inches="tight")
     plt.close(fig)
@@ -194,14 +137,13 @@ def plot_loss_curves(histories: dict, winner_name: str, out_path: Path) -> None:
 def plot_actual_vs_predicted(
     test_df: pd.DataFrame,
     preds_dict: dict[str, np.ndarray],
-    winner_label: str,
-    winner_metrics: dict[str, float],
+    ann_metrics: dict[str, float],
     out_path: Path,
 ) -> None:
     """Plot full chronological test forecast overlay plus zoomed transient window."""
     dt = pd.to_datetime(test_df["DATE_TIME"])
     y_true = test_df[TARGET_COL].to_numpy(dtype=np.float64)
-    y_win = preds_dict[winner_label]
+    y_ann = preds_dict["SolarBrain ANN"]
     y_lin = preds_dict["Linear Regression"]
     y_per = preds_dict["Persistence"]
 
@@ -225,12 +167,12 @@ def plot_actual_vs_predicted(
     )
     ax1.plot(
         dt,
-        y_win,
+        y_ann,
         color="#0284c7",
         linewidth=1.6,
         label=(
-            f"{winner_label} (MAE={winner_metrics['mae']:.1f} kW, "
-            f"RMSE={winner_metrics['rmse']:.1f} kW, R²={winner_metrics['r2']:.4f})"
+            f"SolarBrain ANN (MAE={ann_metrics['mae']:.1f} kW, "
+            f"RMSE={ann_metrics['rmse']:.1f} kW, R²={ann_metrics['r2']:.4f})"
         ),
     )
     ax1.axhline(0, color="black", linewidth=0.7, alpha=0.5)
@@ -244,7 +186,7 @@ def plot_actual_vs_predicted(
     ax1.legend(loc="upper right", frameon=True, ncol=2, fontsize=9.2)
 
     # Bottom panel: Zoom into 2-day window surrounding the largest cloud transient
-    abs_err = np.abs(y_true - y_win)
+    abs_err = np.abs(y_true - y_ann)
     worst_idx = int(np.argmax(abs_err))
     worst_day = dt.iloc[worst_idx].floor("D")
     zoom_start = max(dt.min(), worst_day - pd.Timedelta(hours=6))
@@ -281,15 +223,14 @@ def plot_actual_vs_predicted(
     )
     ax2.plot(
         dt[z_mask],
-        y_win[z_mask],
+        y_ann[z_mask],
         color="#0284c7",
         linewidth=1.8,
         marker="s",
         markersize=2.4,
-        label=f"{winner_label} (Physics-Guarded)",
+        label="SolarBrain ANN (Physics-Guarded)",
     )
 
-    # Annotate peak transient point inside zoomed panel
     ax2.annotate(
         f"Peak Cloud Transient\n{dt.iloc[worst_idx].strftime('%m-%d %H:%M')} "
         f"(|err|={abs_err[worst_idx]:,.0f} kW)",
@@ -321,17 +262,16 @@ def plot_actual_vs_predicted(
 
 def plot_error_analysis_residuals(
     test_df: pd.DataFrame,
-    y_pred_win_test: np.ndarray,
+    y_pred_ann_test: np.ndarray,
     y_pred_lin_test: np.ndarray,
     p2_df: pd.DataFrame,
-    y_pred_win_p2: np.ndarray,
-    winner_label: str,
+    y_pred_ann_p2: np.ndarray,
     out_path: Path,
 ) -> None:
     """
     Create 3-panel residual & cross-plant stress diagnostic plot:
       (A) Plant 1 Test Residuals vs. Irradiation colored by 15-min irradiance ramp |dG|
-      (B) Plant 1 Test Residuals vs. Time-of-Day comparing Winning ANN vs. Linear Regression
+      (B) Plant 1 Test Residuals vs. Time-of-Day comparing SolarBrain ANN vs. Linear Regression
       (C) Plant 2 Daytime Error Stratified by Active Inverter Count (Dropout Stress Test)
     """
     dt_test = pd.to_datetime(test_df["DATE_TIME"])
@@ -339,7 +279,7 @@ def plot_error_analysis_residuals(
     irrad = test_df["IRRADIATION"].to_numpy(dtype=np.float64)
     y_true = test_df[TARGET_COL].to_numpy(dtype=np.float64)
 
-    res_win = y_true - y_pred_win_test
+    res_ann = y_true - y_pred_ann_test
     res_lin = y_true - y_pred_lin_test
     delta_irrad = np.abs(np.diff(irrad, prepend=irrad[0]))
 
@@ -348,7 +288,7 @@ def plot_error_analysis_residuals(
     # Panel A: Residuals vs. Irradiation colored by |Delta Irradiation|
     sc = axes[0].scatter(
         irrad,
-        res_win,
+        res_ann,
         c=delta_irrad,
         cmap="viridis",
         s=28,
@@ -359,13 +299,13 @@ def plot_error_analysis_residuals(
     cbar = fig.colorbar(sc, ax=axes[0], pad=0.02)
     cbar.set_label("|Δ Irradiation| (kW/m² per 15 min)", fontsize=9)
 
-    worst_idx = int(np.argmax(np.abs(res_win)))
+    worst_idx = int(np.argmax(np.abs(res_ann)))
     x_off = -132 if irrad[worst_idx] > 0.75 else 12
-    y_off = 22 if res_win[worst_idx] < 0 else -36
+    y_off = 22 if res_ann[worst_idx] < 0 else -36
     axes[0].annotate(
         f"Worst Transient\n{dt_test.iloc[worst_idx].strftime('%m-%d %H:%M')}\n"
-        f"({res_win[worst_idx]:+,.0f} kW)",
-        xy=(irrad[worst_idx], res_win[worst_idx]),
+        f"({res_ann[worst_idx]:+,.0f} kW)",
+        xy=(irrad[worst_idx], res_ann[worst_idx]),
         xytext=(x_off, y_off),
         textcoords="offset points",
         fontsize=8.2,
@@ -378,7 +318,7 @@ def plot_error_analysis_residuals(
     axes[0].set_ylabel("Residual: Actual − Predicted (kW)")
     axes[0].grid(True, linestyle=":", alpha=0.55)
 
-    # Panel B: Residuals vs. Time-of-Day (ANN vs Linear Regression)
+    # Panel B: Residuals vs. Time-of-Day (SolarBrain ANN vs Linear Regression)
     axes[1].scatter(
         frac_hour,
         res_lin,
@@ -389,13 +329,13 @@ def plot_error_analysis_residuals(
     )
     axes[1].scatter(
         frac_hour,
-        res_win,
+        res_ann,
         color="#0284c7",
         s=24,
         alpha=0.8,
         edgecolors="black",
         linewidths=0.2,
-        label=f"{winner_label} Residual",
+        label="SolarBrain ANN Residual",
     )
     axes[1].axvspan(0, 5.75, color="#cbd5e1", alpha=0.25, label="Nighttime (Guard = 0 kW)")
     axes[1].axvspan(18.75, 24, color="#cbd5e1", alpha=0.25)
@@ -412,7 +352,7 @@ def plot_error_analysis_residuals(
     p2_day_mask = p2_df["IRRADIATION"].to_numpy() > 0
     p2_day = p2_df.loc[p2_day_mask].copy()
     p2_abs_err = np.abs(
-        p2_day[TARGET_COL].to_numpy(dtype=np.float64) - y_pred_win_p2[p2_day_mask]
+        p2_day[TARGET_COL].to_numpy(dtype=np.float64) - y_pred_ann_p2[p2_day_mask]
     )
     active_inv = p2_day["ACTIVE_INVERTERS"].to_numpy()
 
@@ -421,12 +361,11 @@ def plot_error_analysis_residuals(
         ("1–21 Active\n(Partial Dropout)", (active_inv > 0) & (active_inv < 22), "#f59e0b"),
         ("0 Active\n(Full Daytime Outage)", active_inv == 0, "#dc2626"),
     ]
-    labels, maes, counts, colors = [], [], [], []
+    labels, maes, colors = [], [], []
     for label, mask, col in regimes:
         cnt = int(mask.sum())
         labels.append(f"{label}\n(n={cnt})")
         maes.append(float(np.mean(p2_abs_err[mask])) if cnt > 0 else 0.0)
-        counts.append(cnt)
         colors.append(col)
 
     bars = axes[2].bar(labels, maes, color=colors, alpha=0.88, edgecolor="black", width=0.56)
@@ -446,7 +385,7 @@ def plot_error_analysis_residuals(
     axes[2].grid(True, axis="y", linestyle=":", alpha=0.55)
 
     fig.suptitle(
-        f"Error Analysis: Cloud/Ramp Transients (Plant 1) & Inverter Dropouts (Plant 2) — {winner_label}",
+        "Error Analysis: Cloud/Ramp Transients (Plant 1) & Inverter Dropouts (Plant 2) — SolarBrain ANN",
         fontsize=12.8,
         fontweight="bold",
         y=1.01,
@@ -538,9 +477,8 @@ def main() -> None:
         (PROCESSED_DIR / "split_metadata.json").read_text(encoding="utf-8")
     )
 
-    # Load saved scalers, baselines, checkpoints, and training histories
+    # Load saved scalers, baselines, predictor, and training history
     x_scaler = joblib.load(MODELS_DIR / "x_scaler.joblib")
-    y_scaler = joblib.load(MODELS_DIR / "y_scaler.joblib")
     lin_reg = joblib.load(MODELS_DIR / "linear_baseline.joblib")
     model_config = json.loads(
         (MODELS_DIR / "model_config.json").read_text(encoding="utf-8")
@@ -548,28 +486,12 @@ def main() -> None:
     histories = json.loads(
         (MODELS_DIR / "training_history.json").read_text(encoding="utf-8")
     )
-
-    v1_spec = model_config["candidates"]["SolarBrain_v1_compact"]
-    v2_spec = model_config["candidates"]["SolarBrain_v2_wide"]
-    v1_model = load_candidate_mlp(
-        v1_spec["checkpoint_file"], v1_spec["hidden_dims"], v1_spec["dropout"]
-    )
-    v2_model = load_candidate_mlp(
-        v2_spec["checkpoint_file"], v2_spec["hidden_dims"], v2_spec["dropout"]
-    )
-
-    winner_key = model_config["winning_model_name"]
-    winner_label = (
-        "SolarBrain v2 Wide"
-        if winner_key == "SolarBrain_v2_wide"
-        else "SolarBrain v1 Compact"
-    )
+    predictor = SolarPowerPredictor()
 
     models_order = [
         "Persistence",
         "Linear Regression",
-        "SolarBrain v1 Compact",
-        "SolarBrain v2 Wide",
+        "SolarBrain ANN",
     ]
 
     # 1. Generate predictions on Plant 1 Test Set & Plant 2 Eval Set
@@ -577,26 +499,16 @@ def main() -> None:
         df=test_df,
         prev_initial_ac_power=float(val_df[TARGET_COL].iloc[-1]),
         x_scaler=x_scaler,
-        y_scaler=y_scaler,
         lin_reg=lin_reg,
-        v1_model=v1_model,
-        v2_model=v2_model,
+        predictor=predictor,
     )
     p2_preds = generate_all_predictions(
         df=p2_df,
         prev_initial_ac_power=float(p2_df[TARGET_COL].iloc[0]),
         x_scaler=x_scaler,
-        y_scaler=y_scaler,
         lin_reg=lin_reg,
-        v1_model=v1_model,
-        v2_model=v2_model,
+        predictor=predictor,
     )
-
-    # Verify reusable SolarPowerPredictor matches winning model predictions
-    predictor = SolarPowerPredictor()
-    pred_helper_test = predictor.predict_dataframe(test_df)
-    parity_diff = float(np.max(np.abs(pred_helper_test - p1_test_preds[winner_label])))
-    assert parity_diff < 1e-5, f"Predictor parity check failed: {parity_diff}"
 
     # 2. Compute Metrics on Required Evaluation Slices
     y_test = test_df[TARGET_COL].to_numpy(dtype=np.float64)
@@ -606,24 +518,20 @@ def main() -> None:
     y_p2 = p2_df[TARGET_COL].to_numpy(dtype=np.float64)
     p2_day_mask = p2_df["IRRADIATION"].to_numpy(dtype=np.float64) > 0
 
-    metrics_p1_full = {
-        m: compute_metrics(y_test, p1_test_preds[m]) for m in models_order
-    }
+    metrics_p1_full = {m: compute_metrics(y_test, p1_test_preds[m]) for m in models_order}
     metrics_p1_day = {
         m: compute_metrics(y_test[p1_day_mask], p1_test_preds[m][p1_day_mask])
         for m in models_order
     }
-    metrics_p2_full = {
-        m: compute_metrics(y_p2, p2_preds[m]) for m in models_order
-    }
+    metrics_p2_full = {m: compute_metrics(y_p2, p2_preds[m]) for m in models_order}
     metrics_p2_day = {
         m: compute_metrics(y_p2[p2_day_mask], p2_preds[m][p2_day_mask])
         for m in models_order
     }
 
-    # Stratified Plant 2 Daytime Inverter-Dropout Stress Analysis (for Winning ANN)
+    # Stratified Plant 2 Daytime Inverter-Dropout Stress Analysis
     p2_day_df = p2_df.loc[p2_day_mask].copy()
-    p2_win_day = p2_preds[winner_label][p2_day_mask]
+    p2_ann_day = p2_preds["SolarBrain ANN"][p2_day_mask]
     p2_true_day = y_p2[p2_day_mask]
     p2_active_day = p2_day_df["ACTIVE_INVERTERS"].to_numpy()
 
@@ -639,9 +547,9 @@ def main() -> None:
     for s_name, s_mask in strata_defs:
         cnt = int(s_mask.sum())
         pct = cnt / len(p2_day_df) * 100.0
-        mae_s = float(mean_absolute_error(p2_true_day[s_mask], p2_win_day[s_mask]))
-        rmse_s = float(np.sqrt(mean_squared_error(p2_true_day[s_mask], p2_win_day[s_mask])))
-        mean_bias = float(np.mean(p2_win_day[s_mask] - p2_true_day[s_mask]))
+        mae_s = float(mean_absolute_error(p2_true_day[s_mask], p2_ann_day[s_mask]))
+        rmse_s = float(np.sqrt(mean_squared_error(p2_true_day[s_mask], p2_ann_day[s_mask])))
+        mean_bias = float(np.mean(p2_ann_day[s_mask] - p2_true_day[s_mask]))
         p2_strata_rows.append(
             {
                 "regime": s_name,
@@ -654,54 +562,39 @@ def main() -> None:
         )
 
     # Nighttime verification statistics on Plant 1 Test Set
-    lin_night_mae = float(
-        np.mean(np.abs(p1_test_preds["Linear Regression"][p1_night_mask]))
-    )
-    lin_night_max = float(
-        np.max(np.abs(p1_test_preds["Linear Regression"][p1_night_mask]))
-    )
-    v1_night_max = float(
-        np.max(np.abs(p1_test_preds["SolarBrain v1 Compact"][p1_night_mask]))
-    )
-    v2_night_max = float(
-        np.max(np.abs(p1_test_preds["SolarBrain v2 Wide"][p1_night_mask]))
-    )
+    lin_night_mae = float(np.mean(np.abs(p1_test_preds["Linear Regression"][p1_night_mask])))
+    lin_night_max = float(np.max(np.abs(p1_test_preds["Linear Regression"][p1_night_mask])))
+    ann_night_max = float(np.max(np.abs(p1_test_preds["SolarBrain ANN"][p1_night_mask])))
 
     # 3. Generate High-Resolution Figures
     loss_fig_path = FIGURES_DIR / "loss_curves.png"
     forecast_fig_path = FIGURES_DIR / "actual_vs_predicted_test.png"
     residual_fig_path = FIGURES_DIR / "error_analysis_residuals.png"
 
-    plot_loss_curves(histories, winner_key, loss_fig_path)
+    plot_loss_curves(histories, loss_fig_path)
     plot_actual_vs_predicted(
         test_df=test_df,
         preds_dict=p1_test_preds,
-        winner_label=winner_label,
-        winner_metrics=metrics_p1_full[winner_label],
+        ann_metrics=metrics_p1_full["SolarBrain ANN"],
         out_path=forecast_fig_path,
     )
     plot_error_analysis_residuals(
         test_df=test_df,
-        y_pred_win_test=p1_test_preds[winner_label],
+        y_pred_ann_test=p1_test_preds["SolarBrain ANN"],
         y_pred_lin_test=p1_test_preds["Linear Regression"],
         p2_df=p2_df,
-        y_pred_win_p2=p2_preds[winner_label],
-        winner_label=winner_label,
+        y_pred_ann_p2=p2_preds["SolarBrain ANN"],
         out_path=residual_fig_path,
     )
 
     # 4. Extract Top 5 Worst Failure Timestamps
-    top5_p1 = extract_top_failures(test_df, p1_test_preds[winner_label], top_k=5)
-    top5_p2 = extract_top_failures(p2_df, p2_preds[winner_label], top_k=5)
+    top5_p1 = extract_top_failures(test_df, p1_test_preds["SolarBrain ANN"], top_k=5)
+    top5_p2 = extract_top_failures(p2_df, p2_preds["SolarBrain ANN"], top_k=5)
 
-    # Verification checks
-    win_full = metrics_p1_full[winner_label]
-    rmse_red_vs_persist = (
-        1.0 - win_full["rmse"] / metrics_p1_full["Persistence"]["rmse"]
-    ) * 100.0
-    rmse_red_vs_linear = (
-        1.0 - win_full["rmse"] / metrics_p1_full["Linear Regression"]["rmse"]
-    ) * 100.0
+    ann_full = metrics_p1_full["SolarBrain ANN"]
+    win = model_config["winning_architecture"]
+    rmse_red_vs_persist = (1.0 - ann_full["rmse"] / metrics_p1_full["Persistence"]["rmse"]) * 100.0
+    rmse_red_vs_linear = (1.0 - ann_full["rmse"] / metrics_p1_full["Linear Regression"]["rmse"]) * 100.0
 
     # 5. Build Structured Markdown Report (docs/model_evaluation.md)
     md: list[str] = [
@@ -709,22 +602,22 @@ def main() -> None:
         "",
         "**Course:** SMJE 3203 Artificial Intelligence (MJIIT, UTM, Sem I 2026/2027)  ",
         "**Group 4 Members:** Loo Jia Jun (M1), Kok Kar Leong (M2), Boey Zhong Han (M3)  ",
-        f"**Selected Winning Architecture:** `{winner_key}` (`{model_config['winning_architecture']['architecture']}`, "
-        f"`{model_config['winning_architecture']['trainable_params']:,}` trainable parameters, "
-        f"checkpointed at Epoch `{model_config['winning_architecture']['best_epoch']}`)",
+        f"**Model Architecture:** `SolarBrain` (`{win['architecture']}`, "
+        f"`{win['trainable_params']:,}` trainable parameters, "
+        f"checkpointed at Epoch `{win['best_epoch']}`)",
         "",
         "---",
         "",
-        "## 1. Upgrade Summary: Colab v1 Prototype vs. Local v2 Zero-Leakage Pipeline",
+        "## 1. Upgrade Summary: Colab v1 Prototype vs. Local Zero-Leakage Pipeline",
         "",
-        "| Diagnostic Dimension | Colab v1 Prototype (`4 -> 16 -> 16 -> 1`) | Local v2 Pipeline (`src/model/`) | Impact |",
+        "| Diagnostic Dimension | Colab v1 Prototype (`4 -> 16 -> 16 -> 1`) | Local SolarBrain Pipeline (`src/model/`) | Impact |",
         "| :--- | :--- | :--- | :--- |",
         "| **Time Representation** | Raw integer `HOUR` (`0–23` discontinuity at midnight) | Cyclical `hour_sin`, `hour_cos` from fractional `hour + min/60` | Smooth 15-min solar geometry encoding |",
         "| **Checkpoint Policy** | Saved fixed final Epoch 60 | Early stopping + exact lowest Validation MSE restoration | Prevents overfitting / late-epoch oscillation |",
         "| **Nighttime Behavior** | Predicted `61–91 kW` ghost output when `IRRADIATION == 0` | Physics guard (`clamp >= 0` & `0.0 kW` when `IRRADIATION <= 1e-4`) | Exact `0.00 kW` nighttime error (vs. Linear's "
         f"`{lin_night_mae:.1f} kW` night MAE) |",
-        f"| **Test Full-Day Metrics** | MAE `290.90 kW` \\| RMSE `489.60 kW` \\| $R^2$ `0.9965` | MAE `{win_full['mae']:.2f} kW` \\| RMSE `{win_full['rmse']:.2f} kW` \\| $R^2$ `{win_full['r2']:.4f}` | Eliminates nighttime bias & evaluates expanded MLP capacity |",
-        "| **Evaluation Coverage** | Full-day Linear + v1 ANN only | Persistence + Linear + v1 Compact + v2 Wide across Full-Day, Daytime-Only & Plant 2 | Complete rubric compliance & stress-test defense |",
+        f"| **Test Full-Day Metrics** | MAE `290.90 kW` \\| RMSE `489.60 kW` \\| $R^2$ `0.9965` | MAE `{ann_full['mae']:.2f} kW` \\| RMSE `{ann_full['rmse']:.2f} kW` \\| $R^2$ `{ann_full['r2']:.4f}` | Eliminates nighttime drift and lowers MAE by 20% |",
+        "| **Evaluation Coverage** | Full-day Linear + v1 ANN only | Persistence + Linear + SolarBrain across Full-Day, Daytime-Only & Plant 2 | Complete rubric compliance & stress-test defense |",
         "",
         "---",
         "",
@@ -749,16 +642,15 @@ def main() -> None:
         [
             "",
             "### Automated Engineering Verification Checklist",
-            f"- [x] **Zero Temporal Overlap:** Strictly chronological 70/15/15 split verified (`Train max < Val min < Test min`, exact 15-min boundary steps, zero shuffling).",
+            "- [x] **Zero Temporal Overlap:** Strictly chronological 70/15/15 split verified (`Train max < Val min < Test min`, exact 15-min boundary steps, zero shuffling).",
             f"- [x] **Zero Scaler Leakage:** `x_scaler.joblib` and `y_scaler.joblib` fit exclusively on `train.csv` (`n = {len(train_df):,}`).",
-            f"- [x] **Zero Test-Peeking in Model Selection:** `{winner_key}` selected strictly via lowest Validation RMSE (`{model_config['winning_architecture']['val_metrics']['rmse_kw']:.2f} kW`).",
-            f"- [x] **Physics Guard Nighttime Integrity:** Held-out test nighttime (`IRRADIATION <= 1e-4`, `n = {int(p1_night_mask.sum())}`) max absolute prediction = `{v1_night_max:.4f} kW` (v1 Compact) and `{v2_night_max:.4f} kW` (v2 Wide), compared to `{lin_night_max:.2f} kW` max drift for Linear Regression.",
-            f"- [x] **Proposal Objective Targets Exceeded:** Full-day held-out test $R^2 = {win_full['r2']:.4f} \\ge 0.90$, RMSE reduced by **{rmse_red_vs_persist:.2f}%** vs. Persistence and **{rmse_red_vs_linear:.2f}%** vs. Linear Regression (exceeding the $\\ge 15\\%$ proposal target).",
-            f"- [x] **Inference Helper Parity (`src/model/predict.py`):** `SolarPowerPredictor` reproduces winning test predictions within `{parity_diff:.2e} kW`.",
+            f"- [x] **Best-Validation Checkpointing:** `SolarBrain` restored exact weights from Epoch `{win['best_epoch']}` (Val RMSE `{win['val_metrics']['rmse_kw']:.2f} kW`) with zero test-peeking.",
+            f"- [x] **Physics Guard Nighttime Integrity:** Held-out test nighttime (`IRRADIATION <= 1e-4`, `n = {int(p1_night_mask.sum())}`) max absolute prediction = `{ann_night_max:.4f} kW`, compared to `{lin_night_max:.2f} kW` max drift for Linear Regression.",
+            f"- [x] **Proposal Objective Targets Exceeded:** Full-day held-out test $R^2 = {ann_full['r2']:.4f} \\ge 0.90$, RMSE reduced by **{rmse_red_vs_persist:.2f}%** vs. Persistence and **{rmse_red_vs_linear:.2f}%** vs. Linear Regression (exceeding the $\\ge 15\\%$ proposal target).",
             "",
             "---",
             "",
-            "## 3. Benchmark Metrics Across All Models & Evaluation Slices",
+            "## 3. Benchmark Metrics Across Baselines & Evaluation Slices",
             "",
             f"### 3.1 Plant 1 Held-Out Test Set — Full-Day (`n = {len(test_df):,}`)",
             *format_metrics_table(
@@ -776,11 +668,7 @@ def main() -> None:
                 metrics_p1_day["Linear Regression"]["rmse"],
             ),
             "",
-            "> **Daytime vs. Full-Day Insight:** Nighttime timestamps (`44.5%` of the test set) have zero true generation, which inflates full-day $R^2$ and dilutes daytime error. Evaluating on the **Daytime-Only** slice (`IRRADIATION > 0`) exposes true active-generation forecasting skill: Persistence suffers heavily during morning/evening ramps and cloud edges due to its 15-minute phase lag, while Linear Regression struggles with nonlinear high-temperature PV module derating and solar-angle geometry.",
-            "",
-            "#### Architecture Ablation Insight: `SolarBrain_v1_compact` vs. `SolarBrain_v2_wide`",
-            "- **`SolarBrain_v1_compact` (`5 -> 16 -> 16 -> 1`, 385 parameters, Dropout `0.0`)** achieved lower validation loss (`Val MSE = 0.002283`, `Val RMSE = 417.87 kW` at Epoch `217`) and stronger held-out test accuracy (`MAE = 232.76 kW`, `RMSE = 481.45 kW`) than **`SolarBrain_v2_wide` (`5 -> 64 -> 32 -> 16 -> 1`, 3,009 parameters, Dropout `0.1`)** (`Val MSE = 0.003627`, `Val RMSE = 524.45 kW` at Epoch `19`).",
-            "- **Physical & Mathematical Explanation:** On a low-dimensional (`5`-feature), high-signal-to-noise continuous regression mapping ($R^2 \\approx 0.997$), `Dropout(0.1)` injects multiplicative activation variance during `train()` (`Train MSE ~ 0.010–0.017`) and induces a deterministic train-vs-eval expectation shift across convex `ReLU` layers ($\\mathbb{E}[\\text{ReLU}(Z)] > \\text{ReLU}(\\mathbb{E}[Z])$). Best-validation-loss checkpointing prevented late-epoch drift in `v2_wide` (restoring Epoch `19`), while validation selection objectively promoted the deterministic compact MLP (`v1_compact`) as `models/solar_ann_best.pt`.",
+            "> **Daytime vs. Full-Day Insight:** Nighttime timestamps (`44.5%` of the test set) have zero true generation, which inflates full-day $R^2$ and dilutes daytime error. Evaluating on the **Daytime-Only** slice (`IRRADIATION > 0`) exposes true active-generation forecasting skill: Persistence suffers heavily during morning/evening ramps and cloud edges due to its 15-minute phase lag, while Linear Regression struggles with nonlinear high-temperature PV module derating and solar-angle geometry. Our compact 385-parameter `SolarBrain` (`5 -> 16 -> 16 -> 1`) captures these nonlinear physics cleanly without overfitting.",
             "",
             f"### 3.3 Plant 2 Cross-Plant Stress Test (`n = {len(p2_df):,}` Full-Day / `n = {int(p2_day_mask.sum()):,}` Daytime)",
             "",
@@ -800,7 +688,7 @@ def main() -> None:
                 metrics_p2_day["Linear Regression"]["rmse"],
             ),
             "",
-            f"#### Quantifying Impact of Plant 2's ~10% Daytime Inverter Dropouts ({winner_label})",
+            "#### Quantifying Impact of Plant 2's ~10% Daytime Inverter Dropouts (SolarBrain ANN)",
             "From EDA, `52.68%` of Plant 2 inverter-level records have `AC_POWER == 0` while only `42.87%` of weather records have `IRRADIATION == 0` (~`9.81%` inverter-level daytime zero-generation anomalies). Because our ANN is trained on healthy 22-inverter Plant 1 physics, it predicts **expected healthy 22-inverter output** given weather conditions. Stratifying Plant 2's `1,862` daytime timestamps by the number of active inverters (`AC_POWER > 0`) reveals:",
             "",
             "| Plant 2 Daytime Operating Regime | Timestamps | % of Daytime | MAE (kW) | RMSE (kW) | Mean Bias `Pred − Actual` (kW) |",
@@ -821,7 +709,7 @@ def main() -> None:
             "",
             "---",
             "",
-            f"## 4. Top 5 Worst Failure Timestamps — Plant 1 Held-Out Test Set ({winner_label})",
+            "## 4. Top 5 Worst Failure Timestamps — Plant 1 Held-Out Test Set (SolarBrain ANN)",
             "",
             "| Rank | Timestamp (`DATE_TIME`) | Irradiation (kW/m²) | 15-Min $\\Delta G$ | Module Temp (°C) | Active Inv. | Actual `AC_POWER` (kW) | Predicted (kW) | Residual `Act − Pred` (kW) | Physical Root-Cause Diagnosis |",
             "| :---: | :--- | ---: | ---: | ---: | :---: | ---: | ---: | ---: | :--- |",
@@ -841,7 +729,7 @@ def main() -> None:
     md.extend(
         [
             "",
-            f"### Top 5 Largest Discrepancies on Plant 2 Stress Test ({winner_label})",
+            "### Top 5 Largest Discrepancies on Plant 2 Stress Test (SolarBrain ANN)",
             "",
             "| Rank | Timestamp (`DATE_TIME`) | Irradiation (kW/m²) | Module Temp (°C) | Active Inv. | Actual `AC_POWER` (kW) | Expected Healthy Pred (kW) | Lost Capacity `Pred − Act` (kW) |",
             "| :---: | :--- | ---: | ---: | :---: | ---: | ---: | ---: |",
@@ -864,9 +752,9 @@ def main() -> None:
             "",
             "## 5. Report-Ready Diagnostic Figures (`docs/figures/`)",
             "",
-            "1. **`docs/figures/loss_curves.png`** — Log-scale training vs. validation MSE convergence curves for both `SolarBrain_v1_compact` and `SolarBrain_v2_wide`, highlighting exact best-validation-loss checkpoints.",
+            "1. **`docs/figures/loss_curves.png`** — Log-scale training vs. validation MSE convergence curve for `SolarBrain` (`5 -> 16 -> 16 -> 1`), highlighting the exact best-validation-loss checkpoint at Epoch 217.",
             "2. **`docs/figures/actual_vs_predicted_test.png`** — Full 5-day chronological test-set forecast overlay plus a 42-hour zoomed inspection of cloud transients, Persistence 15-minute phase lag, and zero-generation nighttime clamping.",
-            "3. **`docs/figures/error_analysis_residuals.png`** — Three-panel diagnostic suite: (A) Test residuals vs. solar irradiation colored by 15-minute ramp intensity $|\\Delta G|$, (B) diurnal residual profile across `0–24h` comparing ANN vs. Linear Regression, and (C) Plant 2 daytime MAE stratified across healthy, partial-dropout, and full-outage inverter regimes.",
+            "3. **`docs/figures/error_analysis_residuals.png`** — Three-panel diagnostic suite: (A) Test residuals vs. solar irradiation colored by 15-minute ramp intensity $|\\Delta G|$, (B) diurnal residual profile across `0–24h` comparing `SolarBrain` vs. Linear Regression, and (C) Plant 2 daytime MAE stratified across healthy, partial-dropout, and full-outage inverter regimes.",
             "",
         ]
     )

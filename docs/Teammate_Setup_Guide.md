@@ -1,43 +1,36 @@
-# Teammate Setup Guide (Zero-to-Running on GitHub, Windows & Mac)
+# Teammate Setup Guide (Online, Local Setup & Safe GitHub Sync)
 
-Welcome! This plain-English guide is written for teammates who may be **new to GitHub or Python**. Pick the option that fits what you need to do:
+Welcome! This beginner-friendly guide is written for teammates who may be **new to GitHub or Python**. Choose the option you need:
 
-- **Just want to view & demo the dashboard?** → Go straight to **[Option 1: Use It Online](#option-1-use-the-live-dashboard-online-zero-coding)**.
-- **Want to run it on your own laptop?** → Follow **[Option 2: Run It Locally](#option-2-clone-and-run-locally-on-your-laptop)**.
-- **Want to edit code and save changes to GitHub safely?** → Follow **[Option 3: Make Improvements, Test & Push Safely](#option-3-make-improvements-run-tests--push-safely)**.
-
----
-
-## Option 1: Use the Live Dashboard Online (Zero Coding)
-
-No installation, Python, or GitHub account is required just to use or demo the app:
-
-1. Click our live dashboard link:  
-   **`https://solar-pv-ann-forecaster-ukgtnao5ctjf2hvsnbjabb.streamlit.app/`** *(live on Streamlit Community Cloud — free, zero installation!)*
-2. If the app was asleep, wait ~15–30 seconds for Streamlit Cloud to wake it up.
-3. Click the **4 pixel icons** in the top bar:
-   - **Sun** → Live Forecast sliders & presets (`Clear Noon`, `High Heat`, `Night`, `Dropout`)
-   - **Bar Chart** → Test on Real Data (1-click Plant 1 / Plant 2 or upload a CSV)
-   - **Chip** → Model Accuracy benchmark table & charts
-   - **Robot** → AI Assistant (works even without a Gemini key via our built-in Verified Tool Planner!)
-
-> **Tip:** Bookmark the link on your laptop or phone for presentation day.
+- **Just want to view & demo the 2-tab dashboard?** → **[Option 1: Use the Live Streamlit Cloud Link](#option-1-use-the-live-streamlit-cloud-link-zero-setup)**
+- **Want to run it on your own laptop?** → **[Option 2: Clone and Run Locally](#option-2-clone-and-run-locally)**
+- **Want to edit code, test, and push updates to GitHub?** → **[Option 3: Edit, Test & Sync Updates Safely](#option-3-edit-test--sync-updates-safely)**
 
 ---
 
-## Option 2: Clone and Run Locally on Your Laptop
+## Option 1: Use the Live Streamlit Cloud Link (Zero Setup)
 
-Running locally lets you edit the dashboard, inspect the model code, run tests, and use the app **even without internet** (Tabs 1, 2, and 3 work 100% offline!).
+No Python, Git, or installation is needed just to use or demo the app:
 
-### Before You Start (One-Time Tools)
-Make sure you have:
-- **Python 3.11 or 3.12** installed from [python.org/downloads](https://www.python.org/downloads/)  
-  *(Windows tip: tick **"Add Python to PATH"** on the first installer screen!)*
-- **Git** installed from [git-scm.com/downloads](https://git-scm.com/downloads/) *(or use GitHub Desktop if you prefer buttons instead of commands).*
+1. Open our live link in any browser:  
+   **`https://solar-pv-ann-forecaster-ukgtnao5ctjf2hvsnbjabb.streamlit.app/`** *(update this URL if redeployed)*
+2. If the app was asleep, wait ~15–30 seconds for it to wake up.
+3. Click the **2 icons** centered in the top bar:
+   - **Sun** → **Live Forecast** (sliders, 4 presets, 24h curve, plus the collapsed **`Batch Test on Unseen CSV (Optional Demo Tool)`** drawer at the bottom)
+   - **Robot** → **AI Assistant** (works even with no Gemini key via our built-in **Verified Tool Planner**!)
 
 ---
 
-### Step 1: Download (`git clone`) the Repository
+## Option 2: Clone and Run Locally
+
+Running locally lets you edit the dashboard or model, run tests, and use **Tab 1 (Live Forecast + CSV drawer)** **100% offline**.
+
+### One-Time Prerequisites
+- **Python 3.11 or 3.12** from [python.org/downloads](https://www.python.org/downloads/)  
+  *(Windows tip: tick **"Add Python to PATH"** during setup!)*
+- **Git** from [git-scm.com/downloads](https://git-scm.com/downloads/)
+
+### Step 1: Clone the Repository
 
 **Windows (PowerShell):**
 ```powershell
@@ -46,142 +39,105 @@ git clone https://github.com/PIKABOO-22/solar-pv-ann-forecaster.git
 cd solar-pv-ann-forecaster
 ```
 
-**Mac (Terminal):**
+**macOS / Linux (Terminal):**
 ```bash
 cd ~/Downloads
 git clone https://github.com/PIKABOO-22/solar-pv-ann-forecaster.git
 cd solar-pv-ann-forecaster
 ```
 
----
-
-### Step 2: Create a Clean `.venv` Virtual Environment
-
-A **`.venv`** (virtual environment) keeps this project's Python libraries neatly inside one folder so they never clash with anything else on your laptop.
+### Step 2: Create & Activate `.venv`
+A **`.venv`** keeps this project's packages neatly isolated from the rest of your computer.
 
 **Windows (PowerShell):**
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 ```
-*(If PowerShell shows a red "execution policy" message, run this once and try activating again: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`)*
+*(If PowerShell blocks activation with red text, run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once, type `Y`, then re-run `.\.venv\Scripts\Activate.ps1`.)*
 
-**Mac (Terminal):**
+**macOS / Linux (Terminal):**
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 ```
 
-When active, you will see **`(.venv)`** at the start of your terminal line!
+When active, your terminal prompt starts with **`(.venv)`**.
 
----
-
-### Step 3: Install Required Packages
-
-With `(.venv)` active:
-
+### Step 3: Install Packages
 ```bash
 pip install -r requirements.txt
 ```
+*(First install takes ~2–5 minutes because it downloads PyTorch, Streamlit, Plotly, ChromaDB, and MCP.)*
 
-*(First install can take 2–5 minutes because it downloads PyTorch, Streamlit, Plotly, ChromaDB, and MCP. That is totally normal!)*
+### Step 4: (Optional) Add a Free RM 0 `GEMINI_API_KEY` in `.env`
+**You do NOT need a Gemini key to run the project!**
+- Our local PyTorch `SolarBrain` model makes **100% of power predictions**.
+- Tab 1 (including its Batch CSV drawer) **never** calls Gemini.
+- Even Tab 2 (**AI Assistant**) works with no key using our built-in **Verified Tool Planner** (exact same 5 MCP tools, same PyTorch model, same 3 local manuals).
 
----
-
-### Step 4: (Optional) Set Up Your Free RM 0 `GEMINI_API_KEY`
-
-**You do NOT need a Gemini key to run the solar forecasting model!**
-- Our local PyTorch neural network does **100% of solar power forecasting**.
-- Tabs 1, 2, and 3 **never** use Gemini.
-- Even Tab 4 (**AI Assistant**) works without a key using our built-in **Verified Tool Planner** (same 5 MCP tools, same PyTorch model, same 3 local engineering guides).
-
-If you *want* live Gemini phrasing in Tab 4 (free tier = RM 0):
-1. Visit [aistudio.google.com](https://aistudio.google.com/) and sign in with a Google account.
-2. Click **Get API key** → **Create API key** and copy it.
-3. In the project root folder (`ai_mini_project/`), create a plain text file named **`.env`** containing exactly one line:
+If you *want* live Gemini phrasing in Tab 2 (free tier = RM 0, `20` requests/day per model resetting at `4:00 PM MYT`):
+1. Sign in at [aistudio.google.com](https://aistudio.google.com/) and click **Get API key → Create API key**.
+2. Create a plain text file named **`.env`** in the project root folder with exactly one line (no quotes, no spaces around `=`):
    ```text
    GEMINI_API_KEY=paste_your_copied_key_here
    ```
-   *(No quotes, no spaces around `=`.)*
-4. **Never share or upload `.env`!** Our `.gitignore` file automatically hides `.env` and `.venv/` from GitHub so your private key stays safe on your own laptop.
-
----
+3. **Never commit `.env` to GitHub!** Our `.gitignore` already hides `.env`, `.venv/`, and `data/chroma_db/`.
 
 ### Step 5: Launch the Dashboard
-
-With `(.venv)` active:
-
 ```bash
 streamlit run src/app/app.py
 ```
-
-Wait ~3–5 seconds. Your browser opens at **`http://localhost:8501`**.
-
-**To stop the dashboard:** Click inside the terminal/PowerShell window and press **`Ctrl + C`**.
+Wait ~3–5 seconds for **`http://localhost:8501`** to open. Press **`Ctrl + C`** in the terminal to stop it.
 
 ---
 
-## Option 3: Make Improvements, Run Tests & Push Safely
+## Option 3: Edit, Test & Sync Updates Safely
 
-Follow this exact mini-checklist every time you edit code so we never break the app or overwrite each other's work:
+Follow this exact flow whenever you edit the app or model code:
 
-### 1. Pull the Latest Team Updates First
-Before editing anything, grab the newest version from GitHub:
+### 1. Pull Latest Updates First
 ```bash
 git pull
 ```
 
-### 2. Make Your Changes
-- **Dashboard look, text, charts, layout:** edit `src/app/app.py` or `src/app/dark_figures.py`.
-- **Batch scoring / alert math:** edit `src/app/logic.py`.
-- **Docs & guides:** edit files inside `docs/` or `README.md`.
-- **Remember:** Do not alter model math or overwrite `models/` unless the team agrees to retrain.
+### 2. Edit the Right File
+- **Dashboard layout, text, themes, charts:** `src/app/app.py` (or alert/batch math in `src/app/logic.py`)
+- **Single neural network & training:** `src/model/train.py` and `src/model/predict.py`
+  *(If you edit and re-run `python -m src.model.train`, also re-run `python -m src.model.evaluate` to refresh `docs/model_evaluation.md` and `docs/figures/`.)*
+- **Docs & guides:** `README.md` or Markdown files inside `docs/`
 
-### 3. Run the Automated Test Suite (Always Before Pushing!)
-With `(.venv)` active:
+### 3. Run Tests (Always Before Pushing — 0 Gemini API Calls!)
 ```bash
 python -m unittest discover -s tests -v
 ```
-Wait until you see **`OK`** at the bottom (all tests passing). If a test fails, fix the issue (or ask in the team chat) before pushing!
+Confirm you see **`OK`** (`9` tests passing). Tests use deterministic fallback mode so they spend **zero** Gemini quota.
 
-*(Bonus tip: `tests/` uses deterministic checks and does not burn Gemini quota when running standard assertions.)*
-
-### 4. Check What Files Will Be Uploaded (`git status`)
-Before committing, **always** check the file list:
+### 4. Check Status & Push Cleanly
 ```bash
 git status
 ```
-**Safety check — you should NEVER see:**
-- `.env` (contains your secret API key!)
-- `.venv/` (huge local Python folder, already in `.gitignore`)
-- `data/chroma_db/` (rebuilt automatically locally, already in `.gitignore`)
-
-### 5. Stage, Commit & Push Safely
+Double-check that `.env`, `.venv/`, and `data/chroma_db/` do **NOT** appear in the list. Then commit and push:
 ```bash
-git add .
-git commit -m "Describe your change clearly in a few words"
+git add -A
+git commit -m "Describe your change clearly"
 git push
 ```
 
-Example commit messages:
-- `git commit -m "Update Tab 1 tooltip wording for clarity"`
-- `git commit -m "Add Streamlit Cloud URL to README"`
-
 ---
 
-## Quick Troubleshooting FAQ
+## Quick Troubleshooting
 
-| Problem | Easy Fix |
+| Issue | Fix |
 | :--- | :--- |
-| `'streamlit' is not recognized` (Windows) | Your `.venv` is not active. Run `.\.venv\Scripts\Activate.ps1` (or launch directly with `.\.venv\Scripts\streamlit.exe run src/app/app.py`). |
+| `'streamlit' is not recognized` (Windows) | Activate `.venv` first (`.\.venv\Scripts\Activate.ps1`), or run `.\.venv\Scripts\streamlit.exe run src/app/app.py`. |
 | `'python' is not recognized` (Mac) | Use `python3` instead of `python` when creating `.venv`. |
-| `Permission denied` or PowerShell red text on `Activate.ps1` | Run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once, type `Y`, then re-run `.\.venv\Scripts\Activate.ps1`. |
-| `git push` rejected ("fetch first" / "non-fast-forward") | A teammate pushed first. Run `git pull` first, resolve any conflict if shown, re-run tests, then `git push`. |
-| Tab 4 shows `Verified Tool Planner` instead of `Live AI` | Totally normal! It means no `GEMINI_API_KEY` was found or free-tier quota was reached—all 5 MCP tools, PyTorch predictions, and cited manuals still ran accurately. |
-| Port `8501` is already in use | Press `Ctrl + C` in the old terminal window, or run `streamlit run src/app/app.py --server.port 8502`. |
+| `git push` rejected ("non-fast-forward") | A teammate pushed first. Run `git pull`, fix any conflict if prompted, re-run tests, then `git push`. |
+| Tab 2 shows `Verified Tool Planner` | Normal! No Gemini key is set or daily quota is reached; all 5 MCP tools, PyTorch inference, and cited manuals still ran locally. |
+| Port `8501` already in use | Press `Ctrl + C` in the old terminal, or run `streamlit run src/app/app.py --server.port 8502`. |
 
 ---
 
-## Need More Context?
-- **[Plain-English Project Handbook](Project_Plain_English_Guide.md)** — diagrams, model code walkthrough, full Tab 1–4 manual, glossary, and Q&A cheat sheet.
-- **[Repository README](../README.md)** — homepage overview and headline accuracy table.
+## Related Guides
+- **[Plain-English Project Guide](Project_Plain_English_Guide.md)** — diagrams, `train.py` walkthrough, 2-tab manual, glossary & Q&A cheat sheet.
+- **[Repository README](../README.md)** — GitHub landing page & headline test results.

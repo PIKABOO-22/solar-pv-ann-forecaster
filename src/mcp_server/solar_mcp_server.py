@@ -7,7 +7,7 @@ Exposes 5 MCP tools and 1 MCP resource over stdio JSON-RPC transport:
   - Tool 3: predict_pv_power         (Trained PyTorch SolarPowerPredictor)
   - Tool 4: check_inverter_health    (>15% digital-twin dropout evaluator)
   - Tool 5: search_solar_knowledge_base (Local ChromaDB RAG retriever)
-  - Resource: solar://model/metadata (Verified SolarBrain_v1_compact checkpoint metadata)
+  - Resource: solar://model/metadata (Verified SolarBrain checkpoint metadata)
 
 CRITICAL STDIO RULE: Never print debug output to stdout. All diagnostics go strictly to stderr.
 """
@@ -307,7 +307,7 @@ def search_solar_knowledge_base(
 
 @mcp.resource("solar://model/metadata")
 def get_model_metadata() -> str:
-    """Return verified JSON metadata for the trained SolarBrain_v1_compact PyTorch checkpoint."""
+    """Return verified JSON metadata for the trained SolarBrain PyTorch checkpoint."""
     cfg_path = MODELS_DIR / "model_config.json"
     cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
     win = cfg["winning_architecture"]
