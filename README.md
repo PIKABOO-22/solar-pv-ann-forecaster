@@ -1,7 +1,6 @@
 # SolarBrain — Solar PV Power Forecasting System
 
-> **Live Dashboard:** [Open on Streamlit Community Cloud](https://solar-pv-ann-forecaster-ukgtnao5ctjf2hvsnbjabb.streamlit.app/) *(replace with your deployment URL if redeployed — zero installation required!)*
-
+> **Live Dashboard:** [Open on Streamlit Community Cloud](https://solar-pv-ann-forecaster-ukgtnao5ctjf2hvsnbjabb.streamlit.app/) 
 A clean, single-model (**`SolarBrain`** `5 → 16 → 16 → 1`, `385` params), **2-tab** solar power forecasting and inverter fault-detection app built for **SMJE 3203 Artificial Intelligence** (MJIIT, Universiti Teknologi Malaysia · Sem I 2026/2027) by **Group 4**: Loo Jia Jun (M1), Kok Kar Leong (M2), and Boey Zhong Han (M3).
 
 ![SolarBrain Dashboard — Tab 1 Live Forecast (Day Theme)](docs/guide_images/tab1_live_day.png)
