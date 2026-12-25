@@ -1,0 +1,442 @@
+{
+  "timestamp": "2026-12-25T17:12:47.521476+00:00",
+  "query": "Forecast solar output for Penang over the next 6 hours",
+  "mode": "deterministic_mcp_fallback",
+  "model_used": "deterministic_mcp_fallback",
+  "fallback_reason": "GEMINI_API_KEY not configured in environment/.env",
+  "tab1_context": {
+    "time_hhmm": "12:30",
+    "irradiation": 0.92,
+    "ambient_temp": 31.0,
+    "module_temp": 59.8,
+    "predicted_kw": 25327.8,
+    "status": "NORMAL DAYTIME",
+    "observed_actual_kw": null
+  },
+  "mcp_protocol": "stdio (JSON-RPC 2.0)",
+  "mcp_server_script": "src/mcp_server/solar_mcp_server.py",
+  "mcp_tools_discovered": [
+    "fetch_weather_forecast",
+    "estimate_module_temp",
+    "predict_pv_power",
+    "check_inverter_health",
+    "search_solar_knowledge_base"
+  ],
+  "mcp_model_metadata": {
+    "model_name": "SolarBrain",
+    "checkpoint": "models/solar_ann_best.pt",
+    "architecture": "5 -> 16 -> 16 -> 1",
+    "trainable_params": 385,
+    "feature_columns": [
+      "IRRADIATION",
+      "AMBIENT_TEMPERATURE",
+      "MODULE_TEMPERATURE",
+      "hour_sin",
+      "hour_cos"
+    ],
+    "target_column": "AC_POWER",
+    "best_epoch": 217,
+    "seed": 42,
+    "scalers_fit_split": "train_only",
+    "train_rows": 2209,
+    "val_metrics": {
+      "mae_kw": 218.2113,
+      "rmse_kw": 417.8734,
+      "r2": 0.997353
+    },
+    "test_metrics": {
+      "mae_kw": 232.755,
+      "rmse_kw": 481.4531,
+      "r2": 0.996572
+    },
+    "physics_guard": {
+      "clamp_min_kw": 0.0,
+      "irradiation_zero_threshold": 0.0001
+    },
+    "nighttime_max_abs_guarded_kw": 0.0,
+    "peak_plant_capacity_kw": 29150.0
+  },
+  "step_count": 14,
+  "steps": [
+    {
+      "step": 1,
+      "tool_name": "fetch_weather_forecast",
+      "arguments": {
+        "location": "Penang",
+        "hours_ahead": 6
+      },
+      "output": {
+        "status": "ok",
+        "source": "Open-Meteo Live Forecast API",
+        "requested_location": "Penang",
+        "resolved_location": "Penang, Malaysia",
+        "location_name": "Penang, Malaysia",
+        "geocode_source": "open_meteo_geocoding",
+        "latitude": 5.37292,
+        "longitude": 100.24963,
+        "timezone": "Asia/Kuala_Lumpur",
+        "current_local_time": "2026-12-26T01:00",
+        "hours_ahead": 6,
+        "hourly_forecast": [
+          {
+            "time_iso": "2026-12-26T01:00",
+            "time_hhmm": "01:00",
+            "shortwave_radiation_wm2": 0.0,
+            "irradiation_kw_m2": 0.0,
+            "ambient_temp_c": 25.6
+          },
+          {
+            "time_iso": "2026-12-26T02:00",
+            "time_hhmm": "02:00",
+            "shortwave_radiation_wm2": 0.0,
+            "irradiation_kw_m2": 0.0,
+            "ambient_temp_c": 25.5
+          },
+          {
+            "time_iso": "2026-12-26T03:00",
+            "time_hhmm": "03:00",
+            "shortwave_radiation_wm2": 0.0,
+            "irradiation_kw_m2": 0.0,
+            "ambient_temp_c": 25.4
+          },
+          {
+            "time_iso": "2026-12-26T04:00",
+            "time_hhmm": "04:00",
+            "shortwave_radiation_wm2": 0.0,
+            "irradiation_kw_m2": 0.0,
+            "ambient_temp_c": 24.9
+          },
+          {
+            "time_iso": "2026-12-26T05:00",
+            "time_hhmm": "05:00",
+            "shortwave_radiation_wm2": 0.0,
+            "irradiation_kw_m2": 0.0,
+            "ambient_temp_c": 24.6
+          },
+          {
+            "time_iso": "2026-12-26T06:00",
+            "time_hhmm": "06:00",
+            "shortwave_radiation_wm2": 0.0,
+            "irradiation_kw_m2": 0.0,
+            "ambient_temp_c": 24.3
+          }
+        ]
+      },
+      "latency_ms": 2019.33
+    },
+    {
+      "step": 2,
+      "tool_name": "estimate_module_temp",
+      "arguments": {
+        "ambient_temp_c": 25.6,
+        "irradiation_kw_m2": 0.0,
+        "noct": 45.0
+      },
+      "output": {
+        "ambient_temp_c": 25.6,
+        "irradiation_kw_m2": 0.0,
+        "irradiance_wm2": 0.0,
+        "noct_c": 45.0,
+        "module_temp_c": 25.6,
+        "delta_t_c": 0.0,
+        "formula": "T_mod = T_amb + ((NOCT - 20) / 800) * G_wm2"
+      },
+      "latency_ms": 2.34
+    },
+    {
+      "step": 3,
+      "tool_name": "predict_pv_power",
+      "arguments": {
+        "irradiation_kw_m2": 0.0,
+        "ambient_temp_c": 25.6,
+        "module_temp_c": 25.6,
+        "time_hhmm": "01:00"
+      },
+      "output": {
+        "model_name": "SolarBrain",
+        "time_hhmm": "01:00",
+        "irradiation_kw_m2": 0.0,
+        "ambient_temp_c": 25.6,
+        "module_temp_c": 25.6,
+        "predicted_ac_power_kw": 0.0,
+        "pct_peak_capacity": 0.0,
+        "peak_capacity_kw": 29150.0,
+        "nighttime_guard_active": true,
+        "nighttime_guard_status": "ACTIVE (clamped to 0.0 kW; G <= 1e-4 kW/m²)"
+      },
+      "latency_ms": 21.18
+    },
+    {
+      "step": 4,
+      "tool_name": "estimate_module_temp",
+      "arguments": {
+        "ambient_temp_c": 25.5,
+        "irradiation_kw_m2": 0.0,
+        "noct": 45.0
+      },
+      "output": {
+        "ambient_temp_c": 25.5,
+        "irradiation_kw_m2": 0.0,
+        "irradiance_wm2": 0.0,
+        "noct_c": 45.0,
+        "module_temp_c": 25.5,
+        "delta_t_c": 0.0,
+        "formula": "T_mod = T_amb + ((NOCT - 20) / 800) * G_wm2"
+      },
+      "latency_ms": 1.35
+    },
+    {
+      "step": 5,
+      "tool_name": "predict_pv_power",
+      "arguments": {
+        "irradiation_kw_m2": 0.0,
+        "ambient_temp_c": 25.5,
+        "module_temp_c": 25.5,
+        "time_hhmm": "02:00"
+      },
+      "output": {
+        "model_name": "SolarBrain",
+        "time_hhmm": "02:00",
+        "irradiation_kw_m2": 0.0,
+        "ambient_temp_c": 25.5,
+        "module_temp_c": 25.5,
+        "predicted_ac_power_kw": 0.0,
+        "pct_peak_capacity": 0.0,
+        "peak_capacity_kw": 29150.0,
+        "nighttime_guard_active": true,
+        "nighttime_guard_status": "ACTIVE (clamped to 0.0 kW; G <= 1e-4 kW/m²)"
+      },
+      "latency_ms": 1.67
+    },
+    {
+      "step": 6,
+      "tool_name": "estimate_module_temp",
+      "arguments": {
+        "ambient_temp_c": 25.4,
+        "irradiation_kw_m2": 0.0,
+        "noct": 45.0
+      },
+      "output": {
+        "ambient_temp_c": 25.4,
+        "irradiation_kw_m2": 0.0,
+        "irradiance_wm2": 0.0,
+        "noct_c": 45.0,
+        "module_temp_c": 25.4,
+        "delta_t_c": 0.0,
+        "formula": "T_mod = T_amb + ((NOCT - 20) / 800) * G_wm2"
+      },
+      "latency_ms": 1.02
+    },
+    {
+      "step": 7,
+      "tool_name": "predict_pv_power",
+      "arguments": {
+        "irradiation_kw_m2": 0.0,
+        "ambient_temp_c": 25.4,
+        "module_temp_c": 25.4,
+        "time_hhmm": "03:00"
+      },
+      "output": {
+        "model_name": "SolarBrain",
+        "time_hhmm": "03:00",
+        "irradiation_kw_m2": 0.0,
+        "ambient_temp_c": 25.4,
+        "module_temp_c": 25.4,
+        "predicted_ac_power_kw": 0.0,
+        "pct_peak_capacity": 0.0,
+        "peak_capacity_kw": 29150.0,
+        "nighttime_guard_active": true,
+        "nighttime_guard_status": "ACTIVE (clamped to 0.0 kW; G <= 1e-4 kW/m²)"
+      },
+      "latency_ms": 1.48
+    },
+    {
+      "step": 8,
+      "tool_name": "estimate_module_temp",
+      "arguments": {
+        "ambient_temp_c": 24.9,
+        "irradiation_kw_m2": 0.0,
+        "noct": 45.0
+      },
+      "output": {
+        "ambient_temp_c": 24.9,
+        "irradiation_kw_m2": 0.0,
+        "irradiance_wm2": 0.0,
+        "noct_c": 45.0,
+        "module_temp_c": 24.9,
+        "delta_t_c": 0.0,
+        "formula": "T_mod = T_amb + ((NOCT - 20) / 800) * G_wm2"
+      },
+      "latency_ms": 1.12
+    },
+    {
+      "step": 9,
+      "tool_name": "predict_pv_power",
+      "arguments": {
+        "irradiation_kw_m2": 0.0,
+        "ambient_temp_c": 24.9,
+        "module_temp_c": 24.9,
+        "time_hhmm": "04:00"
+      },
+      "output": {
+        "model_name": "SolarBrain",
+        "time_hhmm": "04:00",
+        "irradiation_kw_m2": 0.0,
+        "ambient_temp_c": 24.9,
+        "module_temp_c": 24.9,
+        "predicted_ac_power_kw": 0.0,
+        "pct_peak_capacity": 0.0,
+        "peak_capacity_kw": 29150.0,
+        "nighttime_guard_active": true,
+        "nighttime_guard_status": "ACTIVE (clamped to 0.0 kW; G <= 1e-4 kW/m²)"
+      },
+      "latency_ms": 1.44
+    },
+    {
+      "step": 10,
+      "tool_name": "estimate_module_temp",
+      "arguments": {
+        "ambient_temp_c": 24.6,
+        "irradiation_kw_m2": 0.0,
+        "noct": 45.0
+      },
+      "output": {
+        "ambient_temp_c": 24.6,
+        "irradiation_kw_m2": 0.0,
+        "irradiance_wm2": 0.0,
+        "noct_c": 45.0,
+        "module_temp_c": 24.6,
+        "delta_t_c": 0.0,
+        "formula": "T_mod = T_amb + ((NOCT - 20) / 800) * G_wm2"
+      },
+      "latency_ms": 1.01
+    },
+    {
+      "step": 11,
+      "tool_name": "predict_pv_power",
+      "arguments": {
+        "irradiation_kw_m2": 0.0,
+        "ambient_temp_c": 24.6,
+        "module_temp_c": 24.6,
+        "time_hhmm": "05:00"
+      },
+      "output": {
+        "model_name": "SolarBrain",
+        "time_hhmm": "05:00",
+        "irradiation_kw_m2": 0.0,
+        "ambient_temp_c": 24.6,
+        "module_temp_c": 24.6,
+        "predicted_ac_power_kw": 0.0,
+        "pct_peak_capacity": 0.0,
+        "peak_capacity_kw": 29150.0,
+        "nighttime_guard_active": true,
+        "nighttime_guard_status": "ACTIVE (clamped to 0.0 kW; G <= 1e-4 kW/m²)"
+      },
+      "latency_ms": 1.51
+    },
+    {
+      "step": 12,
+      "tool_name": "estimate_module_temp",
+      "arguments": {
+        "ambient_temp_c": 24.3,
+        "irradiation_kw_m2": 0.0,
+        "noct": 45.0
+      },
+      "output": {
+        "ambient_temp_c": 24.3,
+        "irradiation_kw_m2": 0.0,
+        "irradiance_wm2": 0.0,
+        "noct_c": 45.0,
+        "module_temp_c": 24.3,
+        "delta_t_c": 0.0,
+        "formula": "T_mod = T_amb + ((NOCT - 20) / 800) * G_wm2"
+      },
+      "latency_ms": 1.0
+    },
+    {
+      "step": 13,
+      "tool_name": "predict_pv_power",
+      "arguments": {
+        "irradiation_kw_m2": 0.0,
+        "ambient_temp_c": 24.3,
+        "module_temp_c": 24.3,
+        "time_hhmm": "06:00"
+      },
+      "output": {
+        "model_name": "SolarBrain",
+        "time_hhmm": "06:00",
+        "irradiation_kw_m2": 0.0,
+        "ambient_temp_c": 24.3,
+        "module_temp_c": 24.3,
+        "predicted_ac_power_kw": 0.0,
+        "pct_peak_capacity": 0.0,
+        "peak_capacity_kw": 29150.0,
+        "nighttime_guard_active": true,
+        "nighttime_guard_status": "ACTIVE (clamped to 0.0 kW; G <= 1e-4 kW/m²)"
+      },
+      "latency_ms": 1.35
+    },
+    {
+      "step": 14,
+      "tool_name": "search_solar_knowledge_base",
+      "arguments": {
+        "query": "Malaysia Solar ATAP 2026 self-consumption monthly credit expiry RM 0.27 RM 0.37 SMP daytime load shifting BESS",
+        "top_k": 3
+      },
+      "output": {
+        "query": "Malaysia Solar ATAP 2026 self-consumption monthly credit expiry RM 0.27 RM 0.37 SMP daytime load shifting BESS",
+        "top_k": 3,
+        "result_count": 3,
+        "results": [
+          {
+            "chunk_id": "03_malaysia_solar_atap_nem_dispatch.md::sec_03",
+            "source_file": "03_malaysia_solar_atap_nem_dispatch.md",
+            "doc_title": "Malaysia Solar ATAP (2026) vs. Legacy NEM 3.0 Tariff and Dispatch Advisory",
+            "section": "3. Daytime Load-Shifting Recommendations Under Solar ATAP",
+            "score": 0.6695,
+            "excerpt": "Because unused Solar ATAP export credits expire monthly and export credits recover less than avoided retail self-consumption, operators and homeowners should actively align controllable loads with the SolarBrain ANN daytime generation forecast (typically peaking between **`10:00` and `15:30` MYT** in Kuala Lumpur):\n\n1. **HVAC & Thermal Pre-Cooling:** Pre-cool commercial buildings, campus lecture halls (e.g., UTM MJIIT), or residential living spaces during peak solar irradiance (`11:00–14:30`) using building thermal mass or chilled-water storage, then raise thermostat setpoints during late-afternoon ramp-down (`16:30–19:00`).\n2. **EV Fleet and Workplace Charging:** Schedule electric vehicle charging sessions during forecasted high-irradiance midday windows rather than overnight grid charging, directly capturing low-marginal-cost solar kWh.\n3. **Batch Industrial & Water Heating Loads:** Sh..."
+          },
+          {
+            "chunk_id": "03_malaysia_solar_atap_nem_dispatch.md::sec_02",
+            "source_file": "03_malaysia_solar_atap_nem_dispatch.md",
+            "doc_title": "Malaysia Solar ATAP (2026) vs. Legacy NEM 3.0 Tariff and Dispatch Advisory",
+            "section": "2. Residential Export Credits vs. C&I System Marginal Price (SMP)",
+            "score": 0.6299,
+            "excerpt": "Solar ATAP differentiates export credit valuation between residential and commercial/industrial (C&I) prosumers:\n\n- **Self-Consumption Priority (Highest Economic Value):** Every kilowatt-hour (kWh) consumed directly on-site during daylight hours avoids the full retail electricity tariff (including Energy Charge, Capacity/Network charges, and Fuel Cost Adjustment/AFA), making self-consumption strictly more valuable than exporting to the grid.\n- **Residential Export Credit Rates (TNB Energy Charge Only):** Under Solar ATAP, residential surplus exported to the TNB grid offsets **only the TNB Energy Charge component** (not non-energy network or capacity charges):\n  - **`RM 0.27 / kWh`** for monthly electricity consumption tiers **up to 1,500 kWh**.\n  - **`RM 0.37 / kWh`** for monthly electricity consumption tiers **above 1,500 kWh**.\n- **Commercial & Industrial (C&I) Export Credit Rates (SMP..."
+          },
+          {
+            "chunk_id": "03_malaysia_solar_atap_nem_dispatch.md::sec_04",
+            "source_file": "03_malaysia_solar_atap_nem_dispatch.md",
+            "doc_title": "Malaysia Solar ATAP (2026) vs. Legacy NEM 3.0 Tariff and Dispatch Advisory",
+            "section": "4. Battery Energy Storage System (BESS) Dispatch Strategy",
+            "score": 0.5901,
+            "excerpt": "Integrating a behind-the-meter **Battery Energy Storage System (BESS)** maximizes Solar ATAP value when daytime load shifting alone cannot absorb midday PV peaks:\n\n- **Solar-Only Peak Shaving / Arbitrage:** Charge the BESS exclusively from forecasted midday solar surplus (`10:30–15:00`) that would otherwise be exported at lower SMP (C&I) or risk monthly credit forfeiture under Solar ATAP.\n- **Evening Peak Discharge:** Discharge stored solar energy during late-afternoon and evening peak demand (`18:00–22:00`) to offset full retail tariffs and reduce C&I Maximum Demand (MD) charges.\n- **Forecast-Guided State-of-Charge (SoC) Reserve:** When the 6-hour Open-Meteo + SolarBrain ANN forecast predicts heavy afternoon monsoon cloud cover, retain higher morning BESS SoC to ride through cloud ramps and prevent sudden C&I maximum-demand spikes."
+          }
+        ]
+      },
+      "latency_ms": 569.05
+    }
+  ],
+  "rag_sources": [
+    {
+      "source_file": "03_malaysia_solar_atap_nem_dispatch.md",
+      "section": "3. Daytime Load-Shifting Recommendations Under Solar ATAP",
+      "score": 0.6695,
+      "excerpt": "Because unused Solar ATAP export credits expire monthly and export credits recover less than avoided retail self-consumption, operators and homeowners should actively align controllable loads with the SolarBrain ANN daytime generation forecast (typically peaking between **`10:00` and `15:30` MYT** in Kuala Lumpur):\n\n1. **HVAC & Thermal Pre-Cooling:** Pre-cool commercial buildings, campus lecture halls (e.g., UTM MJIIT), or residential living spaces during peak solar irradiance (`11:00–14:30`) using building thermal mass or chilled-water storage, then raise thermostat setpoints during late-afternoon ramp-down (`16:30–19:00`).\n2. **EV Fleet and Workplace Charging:** Schedule electric vehicle charging sessions during forecasted high-irradiance midday windows rather than overnight grid charging, directly capturing low-marginal-cost solar kWh.\n3. **Batch Industrial & Water Heating Loads:** Sh..."
+    },
+    {
+      "source_file": "03_malaysia_solar_atap_nem_dispatch.md",
+      "section": "2. Residential Export Credits vs. C&I System Marginal Price (SMP)",
+      "score": 0.6299,
+      "excerpt": "Solar ATAP differentiates export credit valuation between residential and commercial/industrial (C&I) prosumers:\n\n- **Self-Consumption Priority (Highest Economic Value):** Every kilowatt-hour (kWh) consumed directly on-site during daylight hours avoids the full retail electricity tariff (including Energy Charge, Capacity/Network charges, and Fuel Cost Adjustment/AFA), making self-consumption strictly more valuable than exporting to the grid.\n- **Residential Export Credit Rates (TNB Energy Charge Only):** Under Solar ATAP, residential surplus exported to the TNB grid offsets **only the TNB Energy Charge component** (not non-energy network or capacity charges):\n  - **`RM 0.27 / kWh`** for monthly electricity consumption tiers **up to 1,500 kWh**.\n  - **`RM 0.37 / kWh`** for monthly electricity consumption tiers **above 1,500 kWh**.\n- **Commercial & Industrial (C&I) Export Credit Rates (SMP..."
+    },
+    {
+      "source_file": "03_malaysia_solar_atap_nem_dispatch.md",
+      "section": "4. Battery Energy Storage System (BESS) Dispatch Strategy",
+      "score": 0.5901,
+      "excerpt": "Integrating a behind-the-meter **Battery Energy Storage System (BESS)** maximizes Solar ATAP value when daytime load shifting alone cannot absorb midday PV peaks:\n\n- **Solar-Only Peak Shaving / Arbitrage:** Charge the BESS exclusively from forecasted midday solar surplus (`10:30–15:00`) that would otherwise be exported at lower SMP (C&I) or risk monthly credit forfeiture under Solar ATAP.\n- **Evening Peak Discharge:** Discharge stored solar energy during late-afternoon and evening peak demand (`18:00–22:00`) to offset full retail tariffs and reduce C&I Maximum Demand (MD) charges.\n- **Forecast-Guided State-of-Charge (SoC) Reserve:** When the 6-hour Open-Meteo + SolarBrain ANN forecast predicts heavy afternoon monsoon cloud cover, retain higher morning BESS SoC to ride through cloud ramps and prevent sudden C&I maximum-demand spikes."
+    }
+  ],
+  "total_latency_ms": 7579.74,
+  "final_answer": "### Penang, Malaysia (Asia/Kuala_Lumpur) — 6-Hour Solar PV Forecast\n| Local Time | Sunlight (kW/m²) | Est. Panel Temp (°C) | SolarBrain Output (kW) |\n|---|---:|---:|---:|\n| `01:00` | `0.000` | `25.6` | **0.0** |\n| `02:00` | `0.000` | `25.5` | **0.0** |\n| `03:00` | `0.000` | `25.4` | **0.0** |\n| `04:00` | `0.000` | `24.9` | **0.0** |\n| `05:00` | `0.000` | `24.6` | **0.0** |\n| `06:00` | `0.000` | `24.3` | **0.0** |\n\n> Outputs reflect our reference **29.15 MW** Plant 1 scale (22 inverters) under Penang, Malaysia weather conditions.\n\n- **Forecast Summary:** All 6 upcoming hours in **Penang, Malaysia** are nighttime/low-light (`G <= 1e-4 kW/m²`), so SolarBrain's physics guard clamps predicted generation to exact **0.0 kW** `[02_thermal_derating_noct_physics.md]`. Panel temperatures are bridged via the NOCT equation (`NOCT = 45 °C`) `[02_thermal_derating_noct_physics.md]`.\n\n### Daytime Self-Consumption & Dispatch Advisory `[03_malaysia_solar_atap_nem_dispatch.md]`\n1. **Prioritize Behind-the-Meter Self-Consumption:** Effective **1 January 2026**, Malaysia's **Solar ATAP** replaced NEM 3.0; unused export credits **expire monthly with no rollover** `[03_malaysia_solar_atap_nem_dispatch.md]`.\n2. **Export Credit Economics:** Residential exports offset only the **TNB Energy Charge** (`RM 0.27/kWh` up to `1,500 kWh/month`; `RM 0.37/kWh` above `1,500 kWh/month`), while C&I exports settle at wholesale **SMP** `[03_malaysia_solar_atap_nem_dispatch.md]`.\n3. **Load Shifting & BESS Dispatch:** Shift controllable loads (HVAC pre-cooling, EV charging, pumping) into peak sunlit hours, and store surplus in BESS for evening peak shaving `[03_malaysia_solar_atap_nem_dispatch.md]`."
+}

@@ -7,15 +7,18 @@ Verifies (SMJE 3203 Rubric — Code Verification & Testing):
   2. Daytime predictions increase monotonically with irradiance and stay >= 0 under extreme temps.
   3. Batch inference on data/processed/test_unseen.csv reproduces verified Full-Day RMSE (~481.45 kW) & R² (~0.9966).
   4. The >15% maintenance alert logic flags daytime inverter dropouts without false-triggering at night.
-  5. Headless Streamlit AppTest renders the streamlined 2-tab app (Live Forecast + hidden CSV drawer,
-     AI Assistant) with zero runtime exceptions and zero live Gemini API calls.
+  5. Headless Streamlit AppTest renders the VOLTCAST 2-tab app (slider-only Tab 1 with time-capped
+     sunlight & collapsed fault checker; Gemini-inspired Tab 2 Landing -> Expanded MCP + RAG chat)
+     with zero exceptions and zero live Gemini API calls.
 """
 
 from __future__ import annotations
 
+import os
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import pandas as pd
 
@@ -36,7 +39,7 @@ from src.model.predict import (  # noqa: E402
 
 
 class TestSolarBrainAppIntegration(unittest.TestCase):
-    """End-to-end verification tests for single-model ANN inference and 2-tab dashboard logic."""
+    """End-to-end verification tests for single-model ANN inference and VOLTCAST 2-tab dashboard."""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -219,44 +222,117 @@ class TestSolarBrainAppIntegration(unittest.TestCase):
         self.assertTrue((alert_tbl["DEFICIT_PCT"] >= 15.0).all())
 
     def test_5_headless_streamlit_app_renders_cleanly(self) -> None:
-        """Streamlit AppTest loads the 2-tab src/app/app.py, tests Tab 1 presets & CSV drawer, and switches to Tab 2."""
+        """AppTest verifies slider-only Tab 1 (time-capped sun + fault checker) and Tab 2 MCP chat with 0 Gemini calls."""
         from streamlit.testing.v1 import AppTest
 
-        at = AppTest.from_file(str(ROOT_DIR / "src" / "app" / "app.py"))
-        at.run(timeout=30)
-        self.assertEqual(len(at.exception), 0, msg=f"Tab 1 exceptions: {at.exception}")
-        self.assertEqual(at.session_state["active_tab"], "live_forecast")
+        # Single space prevents load_dotenv(override=False) from reading .env while .strip() == ""
+        with patch.dict(os.environ, {"GEMINI_API_KEY": " "}, clear=False):
+            at = AppTest.from_file(str(ROOT_DIR / "src" / "app" / "app.py"))
+            at.run(timeout=30)
+            self.assertEqual(len(at.exception), 0, msg=f"Tab 1 exceptions: {at.exception}")
+            self.assertEqual(at.session_state["active_tab"], "live_forecast")
 
-        # Verify streamlined 2-tab navigation (only live_forecast and ai_assistant exist)
-        nav_keys = {b.key for b in at.button if b.key and b.key.startswith("nav_btn_")}
-        self.assertEqual(nav_keys, {"nav_btn_live_forecast", "nav_btn_ai_assistant"})
+            # Verify streamlined 2-tab nav and removal of old presets & CSV drawer
+            button_keys = {b.key for b in at.button if b.key}
+            nav_keys = {k for k in button_keys if k.startswith("nav_btn_")}
+            self.assertEqual(nav_keys, {"nav_btn_live_forecast", "nav_btn_ai_assistant"})
+            self.assertFalse(any(k.startswith("preset_btn_") for k in button_keys))
 
-        # Verify hidden CSV demo drawer exists on Tab 1 and loads Plant 2 / Plant 1 samples cleanly
-        expander_labels = [e.label for e in at.expander]
-        self.assertIn("Batch Test on Unseen CSV (Optional Demo Tool)", expander_labels)
-        at.button(key="sample_p2_btn").click().run(timeout=30)
-        self.assertEqual(len(at.exception), 0, msg=f"Plant 2 drawer exceptions: {at.exception}")
-        self.assertEqual(at.session_state["demo_dataset_choice"], "plant2_stress")
+            expander_labels = [e.label for e in at.expander]
+            self.assertIn("Check for Inverter Faults", expander_labels)
+            self.assertNotIn("Batch Test on Unseen CSV (Optional Demo Tool)", expander_labels)
 
-        at.button(key="sample_p1_btn").click().run(timeout=30)
-        self.assertEqual(len(at.exception), 0, msg=f"Plant 1 drawer exceptions: {at.exception}")
-        self.assertEqual(at.session_state["demo_dataset_choice"], "plant1_test")
+            # Verify smart time-capped sunlight & dynamic themes across Night / Dawn / Afternoon / Fault
+            at.select_slider(key="wf_time").set_value("03:00").run(timeout=30)
+            self.assertEqual(len(at.exception), 0, msg=f"Night slider exceptions: {at.exception}")
+            self.assertEqual(float(at.session_state["wf_irrad"]), 0.0)
+            self.assertEqual(at.session_state["prev_theme"], "night")
 
-        # Click Night preset and verify irradiation hits 0.0 and Night Standby renders cleanly
-        at.button(key="preset_btn_night").click().run(timeout=30)
-        self.assertEqual(len(at.exception), 0, msg=f"Night preset exceptions: {at.exception}")
-        self.assertEqual(float(at.session_state["wf_irrad"]), 0.0)
+            at.select_slider(key="wf_time").set_value("07:00").run(timeout=30)
+            self.assertEqual(len(at.exception), 0, msg=f"Dawn slider exceptions: {at.exception}")
+            self.assertGreater(float(at.session_state["wf_irrad"]), 0.0)
+            self.assertLessEqual(float(at.session_state["wf_irrad"]), 0.25)
+            self.assertEqual(at.session_state["prev_theme"], "day")
 
-        # Click Dropout preset and verify fault comparison activates cleanly
-        at.button(key="preset_btn_dropout").click().run(timeout=30)
-        self.assertEqual(len(at.exception), 0, msg=f"Dropout preset exceptions: {at.exception}")
-        self.assertTrue(bool(at.session_state["wf_actual_enabled"]))
+            at.select_slider(key="wf_time").set_value("16:00").run(timeout=30)
+            self.assertEqual(len(at.exception), 0, msg=f"Afternoon slider exceptions: {at.exception}")
+            self.assertGreater(float(at.session_state["wf_irrad"]), 0.0)
+            self.assertLessEqual(float(at.session_state["wf_irrad"]), 0.68)
 
-        # Navigate to Tab 2 (AI Assistant) and back to Tab 1 without calling live Gemini API
-        for tab_id in ("ai_assistant", "live_forecast"):
-            at.button(key=f"nav_btn_{tab_id}").click().run(timeout=30)
-            self.assertEqual(len(at.exception), 0, msg=f"Tab '{tab_id}' exceptions: {at.exception}")
-            self.assertEqual(at.session_state["active_tab"], tab_id)
+            # Trigger >15% inverter-dropout Fault Alert theme at midday
+            at.select_slider(key="wf_time").set_value("12:30").run(timeout=30)
+            at.toggle(key="wf_actual_enabled").set_value(True).run(timeout=30)
+            at.number_input(key="wf_actual_kw").set_value(10000.0).run(timeout=30)
+            self.assertEqual(len(at.exception), 0, msg=f"Fault check exceptions: {at.exception}")
+            self.assertEqual(at.session_state["prev_theme"], "dropout")
+            at.toggle(key="wf_actual_enabled").set_value(False).run(timeout=30)
+
+            # Switch to Tab 2 (AI Assistant) — verify State A Landing view & corner popover
+            at.button(key="nav_btn_ai_assistant").click().run(timeout=30)
+            self.assertEqual(len(at.exception), 0, msg=f"Tab 2 exceptions: {at.exception}")
+            self.assertEqual(at.session_state["active_tab"], "ai_assistant")
+            self.assertEqual(len(at.session_state["chat_messages"]), 0)
+
+            tab2_btn_keys = {b.key for b in at.button if b.key}
+            self.assertIn("quick_q_live_6_hr_forecast", tab2_btn_keys)
+            self.assertIn("quick_q_diagnose_inverter_fault", tab2_btn_keys)
+            self.assertIn("quick_q_high_heat_impact", tab2_btn_keys)
+            self.assertIn("quick_q_analyze_my_tab_1_scenario", tab2_btn_keys)
+            self.assertIn("agent_probe_btn", tab2_btn_keys)
+            self.assertNotIn("new_chat_btn", tab2_btn_keys)
+
+            # Click Diagnose Inverter Fault starter — launches non-blocking background MCP job (0 Gemini calls)
+            at.button(key="quick_q_diagnose_inverter_fault").click().run(timeout=30)
+            self.assertEqual(len(at.exception), 0, msg=f"Tab 2 launch exceptions: {at.exception}")
+            job = at.session_state["active_agent_job"]
+            self.assertIsNotNone(job)
+            # Nav buttons stay ALWAYS enabled while New Chat is disabled during background execution
+            self.assertFalse(at.button(key="nav_btn_live_forecast").disabled)
+            self.assertFalse(at.button(key="nav_btn_ai_assistant").disabled)
+            self.assertTrue(at.button(key="new_chat_btn").disabled)
+
+            # Switch to Tab 1 mid-query — Tab 1 stays clean with intact 12:30 state
+            at.button(key="nav_btn_live_forecast").click().run(timeout=30)
+            self.assertEqual(len(at.exception), 0, msg=f"Mid-query Tab 1 exceptions: {at.exception}")
+            self.assertEqual(at.session_state["active_tab"], "live_forecast")
+            self.assertEqual(at.session_state["saved_time_str"], "12:30")
+
+            # Wait for background MCP job completion, then switch back to Tab 2 to collect reply
+            job["future"].result(timeout=60)
+            at.button(key="nav_btn_ai_assistant").click().run(timeout=30)
+            self.assertEqual(len(at.exception), 0, msg=f"Tab 2 collect exceptions: {at.exception}")
+            self.assertIsNone(at.session_state["active_agent_job"])
+            msgs = at.session_state["chat_messages"]
+            self.assertEqual(len(msgs), 2)
+            self.assertEqual(msgs[0]["role"], "user")
+            self.assertEqual(msgs[1]["role"], "assistant")
+            self.assertEqual(msgs[1]["trace"]["mode"], "deterministic_mcp_fallback")
+
+            state_b_btn_keys = {b.key for b in at.button if b.key}
+            self.assertIn("new_chat_btn", state_b_btn_keys)
+            self.assertFalse(at.button(key="new_chat_btn").disabled)
+            self.assertNotIn("quick_q_diagnose_inverter_fault", state_b_btn_keys)
+
+            rendered_md = "\n".join(m.value for m in at.markdown)
+            self.assertIn("PV Inverter Fault & Maintenance Guide", rendered_md)
+            self.assertNotIn("01_pv_inverter_om_troubleshooting.md", rendered_md)
+
+            after_expanders = [e.label for e in at.expander]
+            self.assertTrue(any(lbl.startswith("Sources Used (") for lbl in after_expanders))
+            self.assertTrue(any(lbl.startswith("MCP Tool Steps & Trace (") for lbl in after_expanders))
+
+            # New Chat resets cleanly back to State A Landing with hero quick questions
+            at.button(key="new_chat_btn").click().run(timeout=30)
+            self.assertEqual(len(at.exception), 0, msg=f"New Chat exceptions: {at.exception}")
+            self.assertEqual(len(at.session_state["chat_messages"]), 0)
+            reset_btn_keys = {b.key for b in at.button if b.key}
+            self.assertIn("quick_q_diagnose_inverter_fault", reset_btn_keys)
+            self.assertNotIn("new_chat_btn", reset_btn_keys)
+
+            # Switch cleanly back to Tab 1
+            at.button(key="nav_btn_live_forecast").click().run(timeout=30)
+            self.assertEqual(len(at.exception), 0, msg=f"Return Tab 1 exceptions: {at.exception}")
+            self.assertEqual(at.session_state["active_tab"], "live_forecast")
 
 
 if __name__ == "__main__":

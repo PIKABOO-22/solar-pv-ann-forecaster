@@ -229,6 +229,72 @@ class TestSolarBrainAgenticPipeline(unittest.TestCase):
         self.assertEqual(loaded["query"], query)
         self.assertEqual(len(loaded["steps"]), len(trace["steps"]))
 
+    def test_5_global_weather_location_and_tab1_context_bridge(self) -> None:
+        """fetch_weather_forecast resolves non-KL cities and orchestrator handles Tab 1 context bridge."""
+
+        async def _call_penang_weather() -> dict:
+            params = StdioServerParameters(
+                command=sys.executable,
+                args=[str(MCP_SERVER_SCRIPT)],
+                env=os.environ.copy(),
+            )
+            async with stdio_client(params) as (read_s, write_s):
+                async with ClientSession(read_s, write_s) as session:
+                    await session.initialize()
+                    return _parse_mcp_tool_result(
+                        await session.call_tool(
+                            "fetch_weather_forecast",
+                            {"location": "Penang", "hours_ahead": 4},
+                        )
+                    )
+
+        penang_res = _run_coroutine_in_proactor_loop(_call_penang_weather())
+        resolved_low = penang_res["resolved_location"].lower()
+        self.assertTrue(
+            "penang" in resolved_low or "george town" in resolved_low,
+            msg=f"Expected Penang/George Town, got {penang_res['resolved_location']}",
+        )
+        self.assertAlmostEqual(penang_res["latitude"], 5.41, delta=0.15)
+        self.assertAlmostEqual(penang_res["longitude"], 100.33, delta=0.15)
+
+        fc_trace = run_agent_sync(
+            query="Forecast solar output for Penang over the next 6 hours",
+            force_fallback=True,
+            save_trace_dir=None,
+        )
+        fc_ans = fc_trace["final_answer"]
+        self.assertIn(
+            "| Local Time | Sunlight (kW/m²) | Est. Panel Temp (°C) | SolarBrain Output (kW) |",
+            fc_ans,
+        )
+        self.assertIn("29.15 MW", fc_ans)
+        self.assertTrue(
+            "penang" in fc_ans.lower() or "george town" in fc_ans.lower(),
+            msg=f"Expected Penang/George Town in forecast answer: {fc_ans[:200]}",
+        )
+
+        tab1_ctx = {
+            "time_hhmm": "12:30",
+            "irradiation": 0.92,
+            "ambient_temp": 31.0,
+            "module_temp": 59.8,
+            "predicted_kw": 25327.8,
+            "status": "NORMAL DAYTIME",
+            "observed_actual_kw": None,
+        }
+        ctx_trace = run_agent_sync(
+            query="Analyze my current Tab 1 reading",
+            force_fallback=True,
+            save_trace_dir=None,
+            tab1_context=tab1_ctx,
+        )
+        ctx_tools = [s["tool_name"] for s in ctx_trace["steps"]]
+        self.assertIn("predict_pv_power", ctx_tools)
+        self.assertIn("search_solar_knowledge_base", ctx_tools)
+        self.assertIn("12:30", ctx_trace["final_answer"])
+        self.assertIn("0.92 kW/m²", ctx_trace["final_answer"])
+        self.assertIn("59.8", ctx_trace["final_answer"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

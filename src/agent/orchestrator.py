@@ -98,9 +98,13 @@ You are connected via genuine Model Context Protocol (MCP) to live tools and our
 Operational Rules:
 1. NEVER fabricate weather numbers, module temperatures, PV power predictions, deficit percentages, or tariff rates. ALWAYS invoke the relevant MCP tools to compute them.
 2. Execute tools in proper engineering sequence:
-   - Live forecast queries: call `fetch_weather_forecast`, then `estimate_module_temp` and `predict_pv_power` for key forecast hours (you may call tools in parallel for multiple hours), then `search_solar_knowledge_base` for Malaysia Solar ATAP / dispatch guidance.
+   - Live forecast queries: detect ANY city/location mentioned by the user (Malaysia or worldwide, defaulting to `"Kuala Lumpur"` only if none is mentioned), call `fetch_weather_forecast(location=..., hours_ahead=...)`, then `estimate_module_temp` and `predict_pv_power` for key forecast hours (you may call tools in parallel for multiple hours), then `search_solar_knowledge_base` for solar dispatch guidance.
+   - Format multi-hour forecast replies with a clean, compact 4-column Markdown table:
+     `Local Time | Sunlight (kW/m²) | Est. Panel Temp (°C) | SolarBrain Output (kW)`
+     followed by a 1-line note explaining that output reflects our reference 29.15 MW Plant 1 scale.
    - Inverter dropout / underperformance queries: call `predict_pv_power` (using `estimate_module_temp` first if module temperature is not given), then `check_inverter_health`, then `search_solar_knowledge_base` for O&M troubleshooting and LOTO procedures.
    - Thermal derating / physics comparison queries: call `predict_pv_power` at each temperature point to compare, and call `search_solar_knowledge_base` for c-Si temperature coefficient & NOCT physics.
+   - Live Tab 1 scenario queries: when live Tab 1 context is provided and the user asks to analyze their current Tab 1 reading/scenario, call `predict_pv_power` (and `check_inverter_health` if actual kW is enabled) with those exact Tab 1 values, plus `search_solar_knowledge_base` for tailored guidance.
 3. ALWAYS cite retrieved engineering references inline using exact bracketed filenames, e.g. `[01_pv_inverter_om_troubleshooting.md]`, `[02_thermal_derating_noct_physics.md]`, `[03_malaysia_solar_atap_nem_dispatch.md]`.
 4. Keep your final response concise, quantitative, well-structured (short headings / bullet points / compact table where helpful), and strictly grounded in tool outputs. Do not use emojis.
 """
@@ -222,6 +226,7 @@ async def _run_gemini_agent_loop(
     max_steps: int,
     steps: list[dict[str, Any]],
     rag_sources: list[dict[str, Any]],
+    tab1_context: dict[str, Any] | None = None,
 ) -> tuple[str, str]:
     """
     Run the native google-genai multi-step tool-calling loop over the active MCP session.
@@ -239,9 +244,15 @@ async def _run_gemini_agent_loop(
     )
     gemini_tools = _build_gemini_tools_from_mcp(mcp_tools)
     metadata_context = json.dumps(model_metadata, separators=(",", ":"))
+    tab1_note = (
+        f"\nLive Tab 1 Simulator Context: {json.dumps(tab1_context, separators=(',', ':'))}"
+        if tab1_context
+        else ""
+    )
     sys_prompt = (
         f"{SYSTEM_INSTRUCTION}\n\n"
         f"Verified MCP Resource `solar://model/metadata`: {metadata_context}"
+        f"{tab1_note}"
     )
 
     model_errors: list[str] = []
@@ -378,11 +389,96 @@ def _extract_first_float(pattern: str, text: str, default: float) -> float:
     return float(m.group(1).replace(",", ""))
 
 
+KNOWN_LOCATION_ALIASES: tuple[tuple[str, str], ...] = (
+    ("kota kinabalu", "Kota Kinabalu"),
+    ("johor bahru", "Johor Bahru"),
+    ("kuala lumpur", "Kuala Lumpur"),
+    ("george town", "George Town"),
+    ("pulau pinang", "Penang"),
+    ("shah alam", "Shah Alam"),
+    ("putrajaya", "Putrajaya"),
+    ("cyberjaya", "Cyberjaya"),
+    ("petaling jaya", "Petaling Jaya"),
+    ("subang jaya", "Subang Jaya"),
+    ("alor setar", "Alor Setar"),
+    ("kuala terengganu", "Kuala Terengganu"),
+    ("kota bharu", "Kota Bharu"),
+    ("langkawi", "Langkawi"),
+    ("seremban", "Seremban"),
+    ("kuantan", "Kuantan"),
+    ("penang", "Penang"),
+    ("kuching", "Kuching"),
+    ("malacca", "Melaka"),
+    ("melaka", "Melaka"),
+    ("skudai", "Skudai"),
+    ("ipoh", "Ipoh"),
+    ("miri", "Miri"),
+    ("sandakan", "Sandakan"),
+    ("singapore", "Singapore"),
+    ("tokyo", "Tokyo"),
+    ("london", "London"),
+    ("sydney", "Sydney"),
+    ("bangkok", "Bangkok"),
+    ("jakarta", "Jakarta"),
+    ("seoul", "Seoul"),
+    ("new york", "New York"),
+)
+
+_NON_CITY_WORDS = {
+    "solar", "pv", "power", "output", "forecast", "weather", "next", "hour", "hours",
+    "today", "tomorrow", "tonight", "daytime", "midday", "night", "morning", "afternoon",
+    "evening", "plant", "tab", "tab1", "reading", "scenario", "panel", "panels", "heat",
+    "inverter", "fault", "faults", "malaysia", "any", "city", "cities", "my", "our",
+    "the", "this", "that", "current", "live", "local", "using", "with", "under", "over",
+    "ambient", "module", "temp", "temperature", "solarbrain", "ann", "atap", "nem",
+    "a", "an", "to", "of", "and", "or", "is", "are", "be", "from", "kw", "mw", "kwh",
+}
+
+
+def _extract_location_from_query(query: str) -> str:
+    """
+    Detect any Malaysian or global city mentioned in the user's question.
+    Defaults cleanly to 'Kuala Lumpur' when no city is specified.
+    """
+    q_low = query.lower()
+    # 1. Check known city names & multi-word aliases first
+    for alias, canonical in KNOWN_LOCATION_ALIASES:
+        if re.search(rf"\b{re.escape(alias)}\b", q_low):
+            return canonical
+
+    # Short Malaysian abbreviations matched strictly as standalone words
+    for abbr, canonical in (("kl", "Kuala Lumpur"), ("jb", "Johor Bahru"), ("kk", "Kota Kinabalu")):
+        if re.search(rf"\b{abbr}\b", q_low):
+            return canonical
+
+    # 2. Extract arbitrary global cities from phrases like "for Tokyo", "in Berlin", "at Osaka"
+    prep_pattern = re.compile(
+        r"\b(?:for|in|at|around|near)\s+(?:the\s+)?([A-Za-z][A-Za-z\-]+(?:\s+[A-Za-z][A-Za-z\-]+){0,2})",
+        flags=re.IGNORECASE,
+    )
+    stop_tails = {"over", "for", "in", "at", "during", "using", "with", "under", "next", "today", "tomorrow", "and", "on", "to", "from", "please"}
+    for match in prep_pattern.finditer(query):
+        raw_words = match.group(1).strip().split()
+        cleaned: list[str] = []
+        for w in raw_words:
+            wl = w.lower().strip(".,?!:;()")
+            if wl in stop_tails or wl in _NON_CITY_WORDS:
+                break
+            cleaned.append(w.strip(".,?!:;()"))
+        if cleaned:
+            candidate = " ".join(cleaned)
+            if len(candidate) >= 3 and candidate.lower() not in _NON_CITY_WORDS:
+                return candidate
+
+    return "Kuala Lumpur"
+
+
 async def _run_deterministic_mcp_fallback(
     session: ClientSession,
     query: str,
     steps: list[dict[str, Any]],
     rag_sources: list[dict[str, Any]],
+    tab1_context: dict[str, Any] | None = None,
 ) -> str:
     """
     Deterministic Safe-Fallback Planner: executes the EXACT same real MCP Client -> MCP Server
@@ -390,6 +486,120 @@ async def _run_deterministic_mcp_fallback(
     remains 100% functional even without Gemini quota or internet access.
     """
     q_lower = query.lower()
+
+    # Intent 0: Live Tab 1 Scenario Analysis Bridge
+    if tab1_context and any(
+        phrase in q_lower
+        for phrase in (
+            "tab 1",
+            "tab1",
+            "current reading",
+            "my reading",
+            "current scenario",
+            "my scenario",
+            "current slider",
+            "live scenario",
+        )
+    ):
+        t_hhmm = str(tab1_context.get("time_hhmm", "12:30"))
+        irrad = float(tab1_context.get("irradiation", 0.0))
+        amb = float(tab1_context.get("ambient_temp", 31.0))
+        mod = float(tab1_context.get("module_temp", amb))
+        status_lbl = str(tab1_context.get("status", "NORMAL DAYTIME"))
+        observed_kw = tab1_context.get("observed_actual_kw")
+
+        pred_out = await _invoke_mcp_tool_traced(
+            session,
+            "predict_pv_power",
+            {
+                "irradiation_kw_m2": irrad,
+                "ambient_temp_c": amb,
+                "module_temp_c": mod,
+                "time_hhmm": t_hhmm,
+            },
+            steps,
+            rag_sources,
+        )
+
+        health_out: dict[str, Any] | None = None
+        if observed_kw is not None:
+            health_out = await _invoke_mcp_tool_traced(
+                session,
+                "check_inverter_health",
+                {
+                    "predicted_kw": pred_out["predicted_ac_power_kw"],
+                    "observed_kw": float(observed_kw),
+                    "irradiation_kw_m2": irrad,
+                },
+                steps,
+                rag_sources,
+            )
+
+        if health_out and health_out.get("alert"):
+            rag_query = "inverter dropout >15% deficit DC combiner fuses LOTO troubleshooting"
+        elif mod >= 58.0 or amb >= 35.0:
+            rag_query = "crystalline silicon temperature coefficient thermal derating NOCT cooling"
+        else:
+            rag_query = "Malaysia Solar ATAP self-consumption daytime load shifting NOCT"
+
+        rag_out = await _invoke_mcp_tool_traced(
+            session,
+            "search_solar_knowledge_base",
+            {"query": rag_query, "top_k": 3},
+            steps,
+            rag_sources,
+        )
+        cited_files = sorted(
+            {h["source_file"] for h in rag_out.get("results", []) if h.get("source_file")}
+        )
+        cite_str = " ".join(f"[{f}]" for f in cited_files) or "[02_thermal_derating_noct_physics.md]"
+
+        pred_kw = float(pred_out["predicted_ac_power_kw"])
+        pct_cap = float(pred_out["pct_peak_capacity"])
+        delta_t = max(0.0, mod - amb)
+
+        if health_out is not None:
+            health_line = (
+                f"- **Inverter Health Check:** **{'FAULT ALERT' if health_out['alert'] else 'HEALTHY'}** "
+                f"(`{float(observed_kw):,.1f} kW` observed vs `{pred_kw:,.1f} kW` expected; "
+                f"`{health_out['deficit_pct']:.2f}%` difference, est. `{health_out['estimated_offline_inverters']}/22` inverters affected) "
+                "[01_pv_inverter_om_troubleshooting.md].\n"
+            )
+        else:
+            health_line = "- **Inverter Health Check:** Not enabled on Tab 1 (toggle *Check for Inverter Faults* to compare an observed kW reading).\n"
+
+        if pred_out["nighttime_guard_active"]:
+            takeaway = (
+                f"Tab 1 is currently in **Night Standby** (`G = {irrad:.2f} kW/m²`), so SolarBrain's nighttime guard clamps output to exact **0.0 kW**. "
+                "Shift high-power loads out of night hours or discharge BESS stored from midday solar surplus `[03_malaysia_solar_atap_nem_dispatch.md]`."
+            )
+        elif health_out and health_out["alert"]:
+            takeaway = (
+                f"Your Tab 1 comparison shows a **{health_out['deficit_pct']:.1f}% generation deficit** (~`{health_out['lost_capacity_kw']:,.0f} kW` lost). "
+                "Inspect AC switchgear, per-inverter fault logs, and DC combiner fuses following LOTO (AC disconnect first, DC second, 5–10 min discharge) `[01_pv_inverter_om_troubleshooting.md]`."
+            )
+        elif mod >= 60.0 or amb >= 35.0:
+            takeaway = (
+                f"Panel temperature is elevated (**{mod:.1f} °C**, `+{delta_t:.1f} °C` above ambient). Standard c-Si modules lose **`-0.35%` to `-0.45%` per °C** above `25 °C` STC, so good rear-module ventilation protects midday output `[02_thermal_derating_noct_physics.md]`."
+            )
+        else:
+            takeaway = (
+                f"Healthy **{status_lbl}** generation (**{pct_cap:.1f}%** of our `29.15 MW` reference peak). "
+                "Prioritize behind-the-meter self-consumption during sunny hours because Malaysia Solar ATAP credits expire monthly with no rollover `[03_malaysia_solar_atap_nem_dispatch.md]`."
+            )
+
+        return (
+            f"### Live Tab 1 Scenario Analysis (`{t_hhmm}` · `{status_lbl}`)\n"
+            f"| Parameter | Tab 1 Value |\n"
+            f"|---|---:|\n"
+            f"| Time of Day | `{t_hhmm}` |\n"
+            f"| Sunlight Irradiance | `{irrad:.2f} kW/m²` |\n"
+            f"| Ambient Air Temp | `{amb:.1f} °C` |\n"
+            f"| Panel Temp (`T_mod`) | `{mod:.1f} °C` (`+{delta_t:.1f} °C` vs air) |\n"
+            f"| **SolarBrain Output** | **{pred_kw:,.1f} kW** (`{pct_cap:.1f}%` of peak) |\n\n"
+            f"{health_line}"
+            f"- **Engineering Assessment:** {takeaway} {cite_str}"
+        )
 
     # Intent 1: Inverter Dropout / Health Check Diagnosis
     if any(
@@ -564,31 +774,35 @@ async def _run_deterministic_mcp_fallback(
             f"- **NOCT Mounting Factor:** Under `T_mod = T_amb + ((NOCT - 20)/800) * G_wm2`, flush tropical roofs (`NOCT ≈ 48–52 °C`) run `4–9 °C` hotter than ventilated open racks (`NOCT ≈ 45 °C`), making rear-module ventilation critical for midday yield `[02_thermal_derating_noct_physics.md]`."
         )
 
-    # Intent 3 (Default): Live Kuala Lumpur Weather Forecast + NOCT + ANN + Malaysia Solar ATAP Dispatch
+    # Intent 3 (Default): Live Malaysia / Global City Weather Forecast + NOCT + ANN + Dispatch Advisory
     hours_match = re.search(r"next\s+(\d+)\s*hour", query, flags=re.IGNORECASE)
     hours_ahead = int(hours_match.group(1)) if hours_match else 6
     hours_ahead = max(1, min(hours_ahead, 12))
+    requested_city = _extract_location_from_query(query)
 
     weather_out = await _invoke_mcp_tool_traced(
         session,
         "fetch_weather_forecast",
         {
-            "latitude": 3.173,
-            "longitude": 101.721,
-            "location_name": "Kuala Lumpur (UTM MJIIT)",
+            "location": requested_city,
             "hours_ahead": hours_ahead,
         },
         steps,
         rag_sources,
     )
 
+    resolved_location = str(
+        weather_out.get("resolved_location")
+        or weather_out.get("location_name")
+        or requested_city
+    )
     hourly = weather_out.get("hourly_forecast", [])
     weather_note = ""
     if weather_out.get("status") != "ok" or not hourly:
         weather_note = (
             f"Note: Open-Meteo live API was unreachable (`{weather_out.get('error', 'offline')}`); "
-            "evaluated a representative Kuala Lumpur midday telemetry slot (`12:00`, `0.85 kW/m²`, `31.0 °C`) "
-            "through the real MCP NOCT and SolarBrain ANN tools."
+            f"evaluated a representative midday telemetry slot (`12:00`, `0.85 kW/m²`, `31.0 °C`) "
+            f"for **{resolved_location}** through the real MCP NOCT and SolarBrain ANN tools."
         )
         hourly = [
             {
@@ -652,35 +866,37 @@ async def _run_deterministic_mcp_fallback(
     daytime_slots = [r for r in forecast_rows if r["pred_kw"] > 0.0]
 
     table_lines = [
-        "| Local Time | Irradiation (kW/m²) | Ambient (°C) | Est. Module Temp (°C) | SolarBrain ANN (kW) | Guard |",
-        "|---|---:|---:|---:|---:|---|",
+        "| Local Time | Sunlight (kW/m²) | Est. Panel Temp (°C) | SolarBrain Output (kW) |",
+        "|---|---:|---:|---:|",
     ]
     for r in forecast_rows:
-        g_txt = "NIGHT 0 kW" if r["guard"] else "DAYTIME"
         table_lines.append(
-            f"| `{r['time_hhmm']}` | `{r['irrad']:.3f}` | `{r['amb']:.1f}` | `{r['mod']:.1f}` | **{r['pred_kw']:,.1f}** | `{g_txt}` |"
+            f"| `{r['time_hhmm']}` | `{r['irrad']:.3f}` | `{r['mod']:.1f}` | **{r['pred_kw']:,.1f}** |"
         )
 
+    tz_label = str(weather_out.get("timezone", "")).strip()
+    tz_suffix = f" ({tz_label})" if tz_label else ""
     window_summary = (
         f"Peak predicted output is **{peak_row['pred_kw']:,.1f} kW** at `{peak_row['time_hhmm']}` "
         f"(cumulative {len(forecast_rows)}-hour energy ≈ **{total_kwh:,.1f} kWh**)."
         if daytime_slots
         else (
-            f"All {len(forecast_rows)} upcoming hours in Kuala Lumpur are nighttime/low-light (`G <= 1e-4 kW/m²`), "
+            f"All {len(forecast_rows)} upcoming hours in **{resolved_location}** are nighttime/low-light (`G <= 1e-4 kW/m²`), "
             "so SolarBrain's physics guard clamps predicted generation to exact **0.0 kW** `[02_thermal_derating_noct_physics.md]`."
         )
     )
 
     note_block = f"> {weather_note}\n\n" if weather_note else ""
     return (
-        f"### Kuala Lumpur (UTM MJIIT) {len(forecast_rows)}-Hour Solar PV Forecast\n"
+        f"### {resolved_location}{tz_suffix} — {len(forecast_rows)}-Hour Solar PV Forecast\n"
         f"{note_block}"
         + "\n".join(table_lines)
-        + f"\n\n- **Forecast Summary:** {window_summary} Module temperatures were bridged via the NOCT equation (`NOCT = 45 °C`) `[02_thermal_derating_noct_physics.md]`.\n\n"
-        f"### Daytime Self-Consumption & Dispatch Advisory (Malaysia Solar ATAP 2026) `[03_malaysia_solar_atap_nem_dispatch.md]`\n"
-        f"1. **Prioritize Behind-the-Meter Self-Consumption:** Effective **1 January 2026**, **Solar ATAP** replaced legacy NEM 3.0 (closed 30 June 2025). Unlike NEM 3.0's 12-month rollover, unused Solar ATAP export credits **expire monthly with no rollover** `[03_malaysia_solar_atap_nem_dispatch.md]`.\n"
-        f"2. **Export Credit Economics:** Residential exports offset only the **TNB Energy Charge** (`RM 0.27/kWh` up to `1,500 kWh/month`; `RM 0.37/kWh` above `1,500 kWh/month`), while C&I exports are settled at the wholesale **System Marginal Price (SMP)**—both lower than avoiding full retail tariffs directly `[03_malaysia_solar_atap_nem_dispatch.md]`.\n"
-        f"3. **Load Shifting & BESS Dispatch:** Shift controllable loads (HVAC pre-cooling, EV workplace charging, pumping, and batch processes) into peak midday solar hours (`10:00–15:30 MYT`), and charge on-site BESS from midday surplus for `18:00–22:00` peak shaving to avoid monthly credit forfeiture `[03_malaysia_solar_atap_nem_dispatch.md]`."
+        + f"\n\n> Outputs reflect our reference **29.15 MW** Plant 1 scale (22 inverters) under {resolved_location} weather conditions.\n\n"
+        + f"- **Forecast Summary:** {window_summary} Panel temperatures are bridged via the NOCT equation (`NOCT = 45 °C`) `[02_thermal_derating_noct_physics.md]`.\n\n"
+        f"### Daytime Self-Consumption & Dispatch Advisory `[03_malaysia_solar_atap_nem_dispatch.md]`\n"
+        f"1. **Prioritize Behind-the-Meter Self-Consumption:** Effective **1 January 2026**, Malaysia's **Solar ATAP** replaced NEM 3.0; unused export credits **expire monthly with no rollover** `[03_malaysia_solar_atap_nem_dispatch.md]`.\n"
+        f"2. **Export Credit Economics:** Residential exports offset only the **TNB Energy Charge** (`RM 0.27/kWh` up to `1,500 kWh/month`; `RM 0.37/kWh` above `1,500 kWh/month`), while C&I exports settle at wholesale **SMP** `[03_malaysia_solar_atap_nem_dispatch.md]`.\n"
+        f"3. **Load Shifting & BESS Dispatch:** Shift controllable loads (HVAC pre-cooling, EV charging, pumping) into peak sunlit hours, and store surplus in BESS for evening peak shaving `[03_malaysia_solar_atap_nem_dispatch.md]`."
     )
 
 
@@ -690,6 +906,7 @@ async def run_agent_async(
     force_fallback: bool = False,
     save_trace_dir: Path | None = None,
     trace_slug: str | None = None,
+    tab1_context: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """
     Execute a full end-to-end agentic advisory run over a genuine MCP stdio session.
@@ -741,6 +958,7 @@ async def run_agent_async(
                         max_steps=max_steps,
                         steps=steps,
                         rag_sources=rag_sources,
+                        tab1_context=tab1_context,
                     )
                     mode = "gemini_agent"
                 except Exception as exc:
@@ -752,6 +970,7 @@ async def run_agent_async(
                         query=query,
                         steps=steps,
                         rag_sources=rag_sources,
+                        tab1_context=tab1_context,
                     )
             else:
                 fallback_reason = (
@@ -764,6 +983,7 @@ async def run_agent_async(
                     query=query,
                     steps=steps,
                     rag_sources=rag_sources,
+                    tab1_context=tab1_context,
                 )
 
     total_latency_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
@@ -773,6 +993,7 @@ async def run_agent_async(
         "mode": mode,
         "model_used": model_used,
         "fallback_reason": fallback_reason,
+        "tab1_context": tab1_context,
         "mcp_protocol": "stdio (JSON-RPC 2.0)",
         "mcp_server_script": "src/mcp_server/solar_mcp_server.py",
         "mcp_tools_discovered": mcp_tools_discovered,
@@ -833,9 +1054,10 @@ def run_agent_sync(
     force_fallback: bool = False,
     save_trace_dir: Path | None = None,
     trace_slug: str | None = None,
+    tab1_context: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """
-    Thread-safe synchronous entry point (designed for Streamlit Tab 4 and CLI scripts).
+    Thread-safe synchronous entry point (designed for Streamlit Tab 2 and CLI scripts).
     Always executes the async MCP client inside a dedicated worker thread with a clean
     ProactorEventLoop on Windows to avoid Streamlit event-loop clashes.
     """
@@ -848,6 +1070,7 @@ def run_agent_sync(
                 force_fallback=force_fallback,
                 save_trace_dir=save_trace_dir,
                 trace_slug=trace_slug,
+                tab1_context=tab1_context,
             ),
         )
         return future.result()

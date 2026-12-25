@@ -13,17 +13,17 @@ Welcome! This beginner-friendly guide is written for teammates who may be **new 
 No Python, Git, or installation is needed just to use or demo the app:
 
 1. Open our live link in any browser:  
-   **`https://solar-pv-ann-forecaster-ukgtnao5ctjf2hvsnbjabb.streamlit.app/`** *(update this URL if redeployed)*
+   **`https://solar-pv-ann-forecaster-ukgtnao5ctjf2hvsnbjabb.streamlit.app/`**
 2. If the app was asleep, wait ~15–30 seconds for it to wake up.
-3. Click the **2 icons** centered in the top bar:
-   - **Sun** → **Live Forecast** (sliders, 4 presets, 24h curve, plus the collapsed **`Batch Test on Unseen CSV (Optional Demo Tool)`** drawer at the bottom)
-   - **Robot** → **AI Assistant** (works even with no Gemini key via our built-in **Verified Tool Planner**!)
+3. Click the **2 icons** in the top-left **VOLTCAST** bar:
+   - **Sun** → **Live Forecast** (slider-only workspace with dynamic time-synced sky, smart hour-based sunlight caps / `Night Locked (0.00)`, NOCT card, collapsed `Check for Inverter Faults` drawer, and 24-hour cycle curve)
+   - **Robot** → **AI Assistant** (Gemini-style robot chat with all-Malaysia & worldwide Open-Meteo weather, `Analyze My Tab 1 Scenario`, `How it works` popover, and non-blocking background execution — works even with no Gemini key via our **Verified Tool Planner**!)
 
 ---
 
 ## Option 2: Clone and Run Locally
 
-Running locally lets you edit the dashboard or model, run tests, and use **Tab 1 (Live Forecast + CSV drawer)** **100% offline**.
+Running locally lets you edit the dashboard or model, run tests, and use **Tab 1 (Live Forecast)** **100% offline**.
 
 ### One-Time Prerequisites
 - **Python 3.11 or 3.12** from [python.org/downloads](https://www.python.org/downloads/)  
@@ -73,7 +73,7 @@ pip install -r requirements.txt
 ### Step 4: (Optional) Add a Free RM 0 `GEMINI_API_KEY` in `.env`
 **You do NOT need a Gemini key to run the project!**
 - Our local PyTorch `SolarBrain` model makes **100% of power predictions**.
-- Tab 1 (including its Batch CSV drawer) **never** calls Gemini.
+- Tab 1 (`Live Forecast`) **never** calls Gemini.
 - Even Tab 2 (**AI Assistant**) works with no key using our built-in **Verified Tool Planner** (exact same 5 MCP tools, same PyTorch model, same 3 local manuals).
 
 If you *want* live Gemini phrasing in Tab 2 (free tier = RM 0, `20` requests/day per model resetting at `4:00 PM MYT`):
@@ -133,7 +133,7 @@ git push
 | `'streamlit' is not recognized` (Windows) | Activate `.venv` first (`.\.venv\Scripts\Activate.ps1`), or run `.\.venv\Scripts\streamlit.exe run src/app/app.py`. |
 | `'python' is not recognized` (Mac) | Use `python3` instead of `python` when creating `.venv`. |
 | `git push` rejected ("non-fast-forward") | A teammate pushed first. Run `git pull`, fix any conflict if prompted, re-run tests, then `git push`. |
-| Tab 2 shows `Verified Tool Planner` | Normal! No Gemini key is set or daily quota is reached; all 5 MCP tools, PyTorch inference, and cited manuals still ran locally. |
+| Tab 2 shows `Verified Tool Planner` | Normal! No Gemini key is set or daily quota is reached; all 5 MCP tools, PyTorch inference, worldwide Open-Meteo weather, and cited manuals still ran locally. |
 | Port `8501` already in use | Press `Ctrl + C` in the old terminal, or run `streamlit run src/app/app.py --server.port 8502`. |
 
 ---

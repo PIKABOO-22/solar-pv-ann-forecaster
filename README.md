@@ -1,21 +1,21 @@
-# SolarBrain — Solar PV Power Forecasting System
+# VOLTCAST — SolarBrain PV Power Forecasting System
 
-> **Live Dashboard:** [Open on Streamlit Community Cloud](https://solar-pv-ann-forecaster-ukgtnao5ctjf2hvsnbjabb.streamlit.app/) *(replace with your deployment URL if redeployed — zero installation required!)*
+> **Live Dashboard:** [Open on Streamlit Community Cloud](https://solar-pv-ann-forecaster-ukgtnao5ctjf2hvsnbjabb.streamlit.app/) *(zero installation required — works in any browser!)*
 
-A clean, single-model (**`SolarBrain`** `5 → 16 → 16 → 1`, `385` params), **2-tab** solar power forecasting and inverter fault-detection app built for **SMJE 3203 Artificial Intelligence** (MJIIT, Universiti Teknologi Malaysia · Sem I 2026/2027) by **Group 4**: Loo Jia Jun (M1), Kok Kar Leong (M2), and Boey Zhong Han (M3).
+**VOLTCAST** is a clean, single-model (**`SolarBrain`** `5 → 16 → 16 → 1`, `385` params), **2-tab** solar power forecasting and inverter fault-detection dashboard built for **SMJE 3203 Artificial Intelligence** (MJIIT, Universiti Teknologi Malaysia · Sem I 2026/2027) by **Group 4**: Loo Jia Jun (M1), Kok Kar Leong (M2), and Boey Zhong Han (M3).
 
-![SolarBrain Dashboard — Tab 1 Live Forecast (Day Theme)](docs/guide_images/tab1_live_day.png)
+![VOLTCAST Dashboard — Tab 1 Live Forecast (Day Theme)](docs/guide_images/tab1_live_day.png)
 
 ---
 
-## What This Project Does
+## What VOLTCAST Does
 
-1. **Predicts Expected Solar Power:** Given sunlight (`IRRADIATION`), air temperature, panel temperature, and cyclical time (`hour_sin`, `hour_cos`), our local PyTorch **`SolarBrain`** model predicts healthy 22-inverter plant output (`AC_POWER` in kW) in milliseconds—with an exact **`0.0 kW`** nighttime physics guard.
-2. **Flags Inverter Faults (>15% Drop):** If bright daytime output falls more than **15%** below expected power, the app flags a maintenance alert and estimates lost kW / offline inverters.
-3. **Answers Engineering Questions (Tab 2):** Connects via real **Model Context Protocol (MCP)** to 5 local tools and **ChromaDB RAG** over 3 solar engineering manuals (with an automatic zero-quota fallback planner).
+1. **Predicts Expected Solar Power:** Given sunlight (`IRRADIATION`), air temperature, panel temperature, and cyclical time (`hour_sin`, `hour_cos`), our local PyTorch **`SolarBrain`** model predicts healthy 22-inverter (`29.15 MW`) plant output (`AC_POWER` in kW) in milliseconds—with an exact **`0.0 kW`** nighttime physics guard.
+2. **Flags Inverter Faults (>15% Drop):** Inside Tab 1's collapsed `Check for Inverter Faults` drawer, compare any observed plant output against `SolarBrain`'s healthy baseline to flag `>15%` drops and estimate lost kW / offline inverters.
+3. **Answers Live & Engineering Questions (Tab 2):** A Gemini-style interactive robot chat connected via real **Model Context Protocol (MCP)** to 5 local tools—including **all-Malaysia & worldwide Open-Meteo weather geocoding**, silent **live Tab 1 context awareness**, and **ChromaDB RAG** over 3 solar engineering manuals—running in a **non-blocking background thread** so you can switch back to Tab 1 while the assistant thinks.
 
 > **Local PyTorch vs. Gemini:**  
-> **Our own PyTorch model (`models/solar_ann_best.pt`) makes 100% of the solar power predictions**—completely offline with zero API cost. Tab 1 never calls Gemini. Optional **Tab 2 (AI Assistant)** uses Gemini *only* to coordinate local MCP tools and manuals, and runs seamlessly offline via our **Verified Tool Planner** whenever no key is set.
+> **Our own PyTorch model (`models/solar_ann_best.pt`) makes 100% of the solar power predictions**—completely offline with zero API cost. Tab 1 never calls Gemini. Optional **Tab 2 (AI Assistant)** uses Gemini *only* to coordinate local MCP tools and manuals, and automatically runs via our **Verified Tool Planner** (`0` API quota) whenever no key is set.
 
 ---
 
@@ -23,7 +23,7 @@ A clean, single-model (**`SolarBrain`** `5 → 16 → 16 → 1`, `385` params), 
 
 | Document | What You'll Find |
 | :--- | :--- |
-| **[Plain-English Project Guide](docs/Project_Plain_English_Guide.md)** | Beginner-friendly handbook with 3 diagrams, 4 screenshots, line-by-line `train.py` walkthrough, glossary, and Q&A cheat sheet. |
+| **[Plain-English Project Guide](docs/Project_Plain_English_Guide.md)** | Beginner-friendly handbook with 3 diagrams, 4 fresh VOLTCAST screenshots, line-by-line `train.py` walkthrough, glossary, and Q&A cheat sheet. |
 | **[Teammate Setup Guide](docs/Teammate_Setup_Guide.md)** | Step-by-step online link, local Windows/Mac setup (`.venv`), optional `GEMINI_API_KEY`, tests, and safe Git pushing. |
 | **[Model Evaluation Report](docs/model_evaluation.md)** | Full zero-leakage metrics, Daytime-Only slices, Plant 2 outage stress analysis, and `docs/figures/` plots for slides/report. |
 | **[EDA Summary](docs/eda_summary.md)** | Raw Kaggle CSV checks, timestamp mismatch discovery, and Plant 1 vs. Plant 2 `DC/AC` scaling analysis. |
@@ -45,10 +45,10 @@ Strictly chronological **70% Train / 15% Validation / 15% Unseen Test** split (`
 
 ---
 
-## Clean 2-Tab Dashboard
+## Finalized VOLTCAST 2-Tab Dashboard
 
-1. **Tab 1 — Live Forecast (Sun Icon):** Pixelated solar farm visual, 4 presets (`Clear Noon`, `High Heat`, `Night`, `Dropout`), dynamic Day/Heat/Night/Dropout radial-ripple themes, Time/Sunlight/Air Temp sliders, NOCT auto panel-temp toggle, collapsed `Check for Inverter Faults` drawer, 24-hour cycle curve, and a collapsed bottom **`Batch Test on Unseen CSV (Optional Demo Tool)`** drawer (Plant 1/Plant 2 sample loaders, CSV uploader, 4 KPI cards, chart, fault table, CSV export).
-2. **Tab 2 — AI Assistant (Robot Icon):** 3 quick questions, custom question box, friendly cited guide titles, matched ChromaDB sources, collapsed MCP tool trace + JSON download, and `Verify MCP Handshake`.
+1. **Tab 1 — Live Forecast (Sun Icon):** Slider-only operator workspace with the **VOLTCAST** header, dynamic time-synced pixel sky & solar farm, smart hour-based sunlight caps (`Max X.XX kW/m²` by day, **`Night Locked (0.00)`** at night), amber sliders (`Time of Day`, `Sunlight Irradiance`, `Ambient Air Temp`), NOCT auto panel-temp card & toggle, collapsed **`Check for Inverter Faults`** drawer, dynamic Day/Heat/Night/Fault themes, and a visible 24-hour cycle curve with current-time marker.
+2. **Tab 2 — AI Assistant (Robot Icon):** Centered Gemini-style landing view with an animated theme-synced pixel robot above a rounded pill chat bar, 4 quick questions (including **`Live 6-Hr Forecast (Any City / KL)`** and **`Analyze My Tab 1 Scenario`**), top-right **`How it works`** popover (`Verify MCP Handshake`), **all-Malaysia & worldwide Open-Meteo weather geocoding**, **non-blocking background execution** across tab switches, friendly cited guide titles, and collapsed **`Sources Used`** / **`MCP Tool Steps & Trace`** drawers with JSON download.
 
 ---
 
@@ -76,11 +76,11 @@ See **[Teammate Setup Guide](docs/Teammate_Setup_Guide.md)** for full instructio
 ├── models/                   # solar_ann_best.pt, x_scaler/y_scaler.joblib, linear_baseline.joblib, config & history
 ├── src/
 │   ├── model/                # prepare_data.py, train.py, evaluate.py, predict.py, eda.py
-│   ├── app/                  # 2-tab Streamlit dashboard (app.py, logic.py)
-│   ├── mcp_server/           # Real stdio MCP server (5 tools + solar://model/metadata resource)
+│   ├── app/                  # VOLTCAST 2-tab Streamlit dashboard (app.py, logic.py)
+│   ├── mcp_server/           # Real stdio MCP server (5 tools + worldwide geocoding + model metadata)
 │   ├── rag/                  # Persistent local ChromaDB retriever (offline ONNX embeddings)
 │   └── agent/                # Multi-step tool-calling orchestrator + deterministic fallback planner
 ├── tests/                    # Integration & MCP/RAG unit tests (9/9 passing, 0 Gemini calls)
 ├── docs/                     # Plain-English guide, setup guide, evaluation report, figures & guide images
-└── requirements.txt          # Python package list
+└── requirements.txt          # Python package list (CPU-only PyTorch index for cloud deploys)
 ```

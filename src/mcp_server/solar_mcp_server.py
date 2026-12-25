@@ -52,6 +52,34 @@ logger = logging.getLogger("solarbrain.mcp_server")
 
 MODELS_DIR = ROOT_DIR / "models"
 OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
+OPEN_METEO_GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search"
+
+# Built-in fallback coordinates for major Malaysian cities when geocoding is unavailable/offline
+MALAYSIA_CITY_FALLBACKS: dict[str, tuple[float, float, str, str]] = {
+    "kuala lumpur": (3.1390, 101.6869, "Kuala Lumpur, Malaysia", "Asia/Kuala_Lumpur"),
+    "kl": (3.1390, 101.6869, "Kuala Lumpur, Malaysia", "Asia/Kuala_Lumpur"),
+    "utm": (3.1730, 101.7210, "Kuala Lumpur (UTM MJIIT), Malaysia", "Asia/Kuala_Lumpur"),
+    "mjiit": (3.1730, 101.7210, "Kuala Lumpur (UTM MJIIT), Malaysia", "Asia/Kuala_Lumpur"),
+    "penang": (5.4141, 100.3288, "George Town, Malaysia", "Asia/Kuala_Lumpur"),
+    "george town": (5.4141, 100.3288, "George Town, Malaysia", "Asia/Kuala_Lumpur"),
+    "pulau pinang": (5.4141, 100.3288, "George Town, Malaysia", "Asia/Kuala_Lumpur"),
+    "johor bahru": (1.4927, 103.7414, "Johor Bahru, Malaysia", "Asia/Kuala_Lumpur"),
+    "jb": (1.4927, 103.7414, "Johor Bahru, Malaysia", "Asia/Kuala_Lumpur"),
+    "johor": (1.4927, 103.7414, "Johor Bahru, Malaysia", "Asia/Kuala_Lumpur"),
+    "skudai": (1.5382, 103.6579, "Skudai, Malaysia", "Asia/Kuala_Lumpur"),
+    "ipoh": (4.5975, 101.0901, "Ipoh, Malaysia", "Asia/Kuala_Lumpur"),
+    "perak": (4.5975, 101.0901, "Ipoh, Malaysia", "Asia/Kuala_Lumpur"),
+    "melaka": (2.1896, 102.2501, "Melaka, Malaysia", "Asia/Kuala_Lumpur"),
+    "malacca": (2.1896, 102.2501, "Melaka, Malaysia", "Asia/Kuala_Lumpur"),
+    "kuching": (1.5533, 110.3592, "Kuching, Malaysia", "Asia/Kuching"),
+    "sarawak": (1.5533, 110.3592, "Kuching, Malaysia", "Asia/Kuching"),
+    "kota kinabalu": (5.9804, 116.0735, "Kota Kinabalu, Malaysia", "Asia/Kuching"),
+    "kk": (5.9804, 116.0735, "Kota Kinabalu, Malaysia", "Asia/Kuching"),
+    "sabah": (5.9804, 116.0735, "Kota Kinabalu, Malaysia", "Asia/Kuching"),
+    "shah alam": (3.0733, 101.5185, "Shah Alam, Malaysia", "Asia/Kuala_Lumpur"),
+    "selangor": (3.0733, 101.5185, "Shah Alam, Malaysia", "Asia/Kuala_Lumpur"),
+    "putrajaya": (2.9264, 101.6964, "Putrajaya, Malaysia", "Asia/Kuala_Lumpur"),
+}
 
 mcp = FastMCP("SolarBrain-PV-MCP-Server")
 
@@ -81,22 +109,90 @@ def _parse_time_hhmm_to_fractional_hour(time_hhmm: str) -> tuple[float, str]:
     return float(hour + minute / 60.0), f"{hour:02d}:{minute:02d}"
 
 
+def _lookup_malaysia_fallback(query: str) -> tuple[float, float, str, str] | None:
+    """Look up a Malaysian city/alias in the offline fallback coordinate dictionary."""
+    norm = re.sub(r"\s+", " ", query.strip().lower())
+    if not norm:
+        return None
+    if norm in MALAYSIA_CITY_FALLBACKS:
+        return MALAYSIA_CITY_FALLBACKS[norm]
+    for key in sorted(MALAYSIA_CITY_FALLBACKS.keys(), key=len, reverse=True):
+        if len(key) >= 4 and key in norm:
+            return MALAYSIA_CITY_FALLBACKS[key]
+    return None
+
+
+def _resolve_location(
+    location: str,
+    latitude: float | None = None,
+    longitude: float | None = None,
+    location_name: str | None = None,
+) -> tuple[float, float, str, str, str]:
+    """
+    Resolve a Malaysian or global city name into (lat, lon, resolved_label, timezone, source).
+    Uses explicit coordinates if provided, else Open-Meteo's free Geocoding API, with
+    built-in Malaysian city fallbacks and a clean Kuala Lumpur default.
+    """
+    if latitude is not None and longitude is not None:
+        label = (location_name or location or "Custom Coordinates").strip()
+        return float(latitude), float(longitude), label, "auto", "explicit_coordinates"
+
+    query = (location_name or location or "Kuala Lumpur").strip()
+    try:
+        with httpx.Client(timeout=8.0) as client:
+            resp = client.get(
+                OPEN_METEO_GEOCODE_URL,
+                params={"name": query, "count": 1, "format": "json"},
+            )
+            resp.raise_for_status()
+            payload = resp.json()
+        results = payload.get("results") or []
+        if results:
+            top = results[0]
+            r_lat = float(top["latitude"])
+            r_lon = float(top["longitude"])
+            r_name = str(top.get("name") or query).strip()
+            r_country = str(top.get("country") or "").strip()
+            r_tz = str(top.get("timezone") or "auto")
+            resolved_label = f"{r_name}, {r_country}" if r_country else r_name
+            return r_lat, r_lon, resolved_label, r_tz, "open_meteo_geocoding"
+    except Exception as exc:
+        logger.warning("Open-Meteo geocoding failed for '%s': %s", query, exc)
+
+    fb = _lookup_malaysia_fallback(query)
+    if fb is not None:
+        return fb[0], fb[1], fb[2], fb[3], "malaysia_fallback"
+
+    kl = MALAYSIA_CITY_FALLBACKS["kuala lumpur"]
+    return kl[0], kl[1], kl[2], kl[3], "default_kuala_lumpur"
+
+
 @mcp.tool()
 def fetch_weather_forecast(
-    latitude: float = 3.173,
-    longitude: float = 101.721,
-    location_name: str = "Kuala Lumpur (UTM MJIIT)",
+    location: str = "Kuala Lumpur",
     hours_ahead: int = 6,
+    latitude: float | None = None,
+    longitude: float | None = None,
+    location_name: str | None = None,
 ) -> dict[str, Any]:
     """
     Fetch live hourly solar shortwave radiation (W/m² and kW/m²) and ambient temperature (°C)
-    from the free Open-Meteo Forecast API for the next `hours_ahead` hours.
-    Returns a clean structured error payload if offline or timed out.
+    from the free Open-Meteo Forecast API for ANY city in Malaysia or worldwide.
+    Automatically resolves `location` via Open-Meteo Geocoding (with built-in fallbacks
+    for major Malaysian cities and a clean Kuala Lumpur default) and returns timestamps in
+    the city's local timezone.
     """
     n_hours = max(1, min(int(hours_ahead), 24))
+    requested_loc = (location_name or location or "Kuala Lumpur").strip()
+    lat, lon, resolved_location, resolved_tz, geocode_source = _resolve_location(
+        location=location,
+        latitude=latitude,
+        longitude=longitude,
+        location_name=location_name,
+    )
     params = {
-        "latitude": float(latitude),
-        "longitude": float(longitude),
+        "latitude": float(lat),
+        "longitude": float(lon),
         "hourly": "shortwave_radiation,temperature_2m",
         "current": "shortwave_radiation,temperature_2m",
         "timezone": "auto",
@@ -116,9 +212,13 @@ def fetch_weather_forecast(
         if not times:
             return {
                 "status": "offline_error",
-                "location_name": location_name,
-                "latitude": float(latitude),
-                "longitude": float(longitude),
+                "requested_location": requested_loc,
+                "resolved_location": resolved_location,
+                "location_name": resolved_location,
+                "geocode_source": geocode_source,
+                "latitude": float(lat),
+                "longitude": float(lon),
+                "timezone": resolved_tz,
                 "hours_ahead": n_hours,
                 "error": "Open-Meteo returned an empty hourly forecast.",
                 "hourly_forecast": [],
@@ -161,10 +261,13 @@ def fetch_weather_forecast(
         return {
             "status": "ok",
             "source": "Open-Meteo Live Forecast API",
-            "location_name": location_name,
-            "latitude": float(latitude),
-            "longitude": float(longitude),
-            "timezone": str(data.get("timezone", "UTC")),
+            "requested_location": requested_loc,
+            "resolved_location": resolved_location,
+            "location_name": resolved_location,
+            "geocode_source": geocode_source,
+            "latitude": float(lat),
+            "longitude": float(lon),
+            "timezone": str(data.get("timezone", resolved_tz)),
             "current_local_time": current_time_str,
             "hours_ahead": len(sliced),
             "hourly_forecast": sliced,
@@ -174,9 +277,13 @@ def fetch_weather_forecast(
         return {
             "status": "offline_error",
             "source": "Open-Meteo Live Forecast API",
-            "location_name": location_name,
-            "latitude": float(latitude),
-            "longitude": float(longitude),
+            "requested_location": requested_loc,
+            "resolved_location": resolved_location,
+            "location_name": resolved_location,
+            "geocode_source": geocode_source,
+            "latitude": float(lat),
+            "longitude": float(lon),
+            "timezone": resolved_tz,
             "hours_ahead": n_hours,
             "error": f"{type(exc).__name__}: {exc}",
             "hourly_forecast": [],
