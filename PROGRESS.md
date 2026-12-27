@@ -185,3 +185,11 @@
   - Added **non-blocking background execution** (`ThreadPoolExecutor` + `@st.fragment(run_every=0.6)` poller) so users can switch between Tab 1 and Tab 2 while the MCP agent runs.
 - **Documentation & Fresh Screenshots:**
   - Deleted obsolete `tab1_csv_drawer.png` and old `tab2_ai_assistant.png`, captured 4 fresh `1440x900` HiDPI screenshots (`tab1_live_day.png`, `tab1_live_night.png`, `tab2_landing.png`, `tab2_chat_expanded.png`) in `docs/guide_images/` with 0 Gemini API calls, and synchronized `README.md`, `docs/Project_Plain_English_Guide.md`, `docs/Teammate_Setup_Guide.md`, `PROGRESS.md`, and `PROJECT_CONTEXT.md`.
+
+### 2026-12-28 — Step 8: 2-Layer Solar/Energy Domain Scope Guardrail (Completed)
+- **Guardrail Implementation (`src/agent/orchestrator.py`, `src/app/app.py`):**
+  - Added Layer 1 fast local classifier (`classify_query_scope`) before MCP stdio spawn / Gemini invocation, returning standardized `OUT_OF_SCOPE_REPLY` for off-topic prompts and concise `GREETING_REPLY` for short greetings (`mode: "scope_guardrail"`, `model_used: "domain_guardrail"`, `0` tool calls, `0` Gemini calls).
+  - Strengthened Layer 2 Gemini `SYSTEM_INSTRUCTION` with a strict domain boundary rule prohibiting MCP tool calls and off-topic answers.
+  - Updated Tab 2 message cards in `src/app/app.py` to display a clean `Domain Guardrail · Solar & Energy Only` badge, hide empty `Sources Used (0)` / `MCP Tool Steps` drawers, and preserve any previously verified MCP handshake state.
+- **Verification (`tests/test_agentic_pipeline.py`):**
+  - Added `test_6_domain_scope_guardrail_blocks_offtopic_and_allows_in_scope` confirming off-topic prompts are blocked with 0 tool calls and valid solar/ATAP/Tab 1 queries continue through MCP + RAG; verified via `python -m unittest discover -s tests -v` (11/11 passing, 0 live Gemini API calls).

@@ -386,6 +386,7 @@ Your browser opens at **`http://localhost:8501`**. To stop the app, click inside
   - Prints clean human-readable guide titles (*PV Inverter Fault & Maintenance Guide*, *Solar Panel Heat & NOCT Physics Guide*, *Malaysia Solar ATAP & NEM Dispatch Guide*) instead of raw `.md` filenames.
   - Expand **`Sources Used`** to view matched ChromaDB sections and relevance scores, or **`MCP Tool Steps & Trace`** to inspect exact tool inputs, outputs, latencies, and click **`Download Trace JSON`**.
 - **Automatic Quota-Free Fallback:** Whenever `GEMINI_API_KEY` is missing, offline, or out of quota, Tab 2 seamlessly runs our **`Verified Tool Planner`**—executing the **exact same 5 MCP tools, PyTorch `SolarBrain` model, and ChromaDB guides** with **0 Gemini API calls**.
+- **2-Layer Solar/Energy Domain Guardrail:** A fast local scope classifier (`classify_query_scope`) and strict Gemini system-prompt boundary keep Tab 2 focused strictly on solar PV, energy, inverter diagnostics, and plant weather—politely declining off-topic questions (e.g., recipes, sports, trivia) with **0 tool calls** and **0 Gemini API quota**.
 
 ---
 

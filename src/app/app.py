@@ -2414,13 +2414,14 @@ def collect_completed_agent_job() -> bool:
                 "trace": trace_result,
             }
         )
-        st.session_state["agent_handshake"] = {
-            "status": "connected",
-            "protocol": trace_result.get("mcp_protocol", "stdio"),
-            "handshake_ms": trace_result.get("total_latency_ms", 0.0),
-            "tools": trace_result.get("mcp_tools_discovered", []),
-            "model_metadata": trace_result.get("mcp_model_metadata", {}),
-        }
+        if trace_result.get("mcp_tools_discovered"):
+            st.session_state["agent_handshake"] = {
+                "status": "connected",
+                "protocol": trace_result.get("mcp_protocol", "stdio"),
+                "handshake_ms": trace_result.get("total_latency_ms", 0.0),
+                "tools": trace_result.get("mcp_tools_discovered", []),
+                "model_metadata": trace_result.get("mcp_model_metadata", {}),
+            }
     except Exception as exc:
         st.session_state["chat_messages"].append(
             {
@@ -3189,18 +3190,27 @@ def render_tab2_ai_assistant(
                     )
                 else:
                     trace = msg.get("trace")
+                    is_guardrail = False
                     if trace is not None:
                         step_cnt = int(trace.get("step_count", 0))
-                        checks_lbl = "1 check" if step_cnt == 1 else f"{step_cnt} checks"
-                        mode_label = (
-                            f"Live AI ({trace.get('model_used')})"
-                            if trace.get("mode") == "gemini_agent"
-                            else "Verified Tool Planner"
+                        rag_list = trace.get("rag_sources", []) or []
+                        is_guardrail = (
+                            trace.get("mode") == "scope_guardrail"
+                            or (step_cnt == 0 and not rag_list)
                         )
-                        meta_txt = (
-                            f"{mode_label} · {checks_lbl} · "
-                            f"{trace.get('total_latency_ms', 0.0) / 1000.0:.2f}s"
-                        )
+                        if is_guardrail:
+                            meta_txt = "Domain Guardrail · Solar & Energy Only"
+                        else:
+                            checks_lbl = "1 check" if step_cnt == 1 else f"{step_cnt} checks"
+                            mode_label = (
+                                f"Live AI ({trace.get('model_used')})"
+                                if trace.get("mode") == "gemini_agent"
+                                else "Verified Tool Planner"
+                            )
+                            meta_txt = (
+                                f"{mode_label} · {checks_lbl} · "
+                                f"{trace.get('total_latency_ms', 0.0) / 1000.0:.2f}s"
+                            )
                     else:
                         meta_txt = "VoltCast AI"
                     with st.container(key=f"bot_msg_{idx}"):
@@ -3213,7 +3223,7 @@ def render_tab2_ai_assistant(
                         st.markdown(
                             format_answer_for_display(str(msg.get("content", "")))
                         )
-                        if trace is not None:
+                        if trace is not None and not is_guardrail:
                             _render_bot_message_trace_drawers(idx, trace, theme)
 
             if ai_running:

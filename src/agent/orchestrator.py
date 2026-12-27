@@ -91,11 +91,103 @@ def _get_gemini_api_key() -> str:
         return ""
 
 
-SYSTEM_INSTRUCTION = """You are SolarBrain Agentic Advisor, an expert solar photovoltaic engineering assistant for Group 4 (SMJE 3203 Artificial Intelligence, MJIIT UTM).
+OUT_OF_SCOPE_REPLY = (
+    "I'm **VoltCast AI**, an assistant focused specifically on **solar PV power forecasting, "
+    "energy generation, inverter diagnostics, and plant weather analysis**. That question is "
+    "outside my scope.\n\n"
+    "Feel free to ask me about:\n"
+    "- Live solar power forecasts for any city (e.g., Kuala Lumpur, Penang, Tokyo)\n"
+    "- Inverter fault alerts, O&M troubleshooting, and LOTO electrical safety\n"
+    "- Panel heat / NOCT physics, Malaysia Solar ATAP rules, or your current Tab 1 reading."
+)
+
+GREETING_REPLY = (
+    "Hi! I'm **VoltCast AI**, your dedicated assistant for **solar PV power forecasting, "
+    "inverter diagnostics, panel heat physics, and plant weather analysis**.\n\n"
+    "You can ask me about:\n"
+    "- Live 6-hour solar forecasts for any city (e.g., Kuala Lumpur, Penang, Tokyo)\n"
+    "- Inverter fault alerts, O&M troubleshooting, and LOTO safety procedures\n"
+    "- Panel heat / NOCT derating, Malaysia Solar ATAP rules, or your current Tab 1 reading."
+)
+
+# Layer 1 fast local scope classifier patterns (checked before launching MCP or calling Gemini)
+_IN_SCOPE_PATTERNS: tuple[str, ...] = (
+    # Solar / PV / Energy / Power / Grid / Renewables
+    r"\bsolar\b", r"\bpv\b", r"\bphotovoltaic", r"\bpanel(?:s)?\b", r"\bmodule(?:s)?\b",
+    r"\benergy\b", r"\bpower\b", r"\belectric(?:ity|al)?\b", r"\bgrid\b", r"\brenewable(?:s)?\b",
+    r"\bkw\b", r"\bkwh\b", r"\bmw\b", r"\bmwh\b", r"\bw/m", r"\bkw/m", r"\bac_power\b",
+    r"\bdc_power\b", r"\bgeneration\b", r"\byield\b", r"\bcapacity\b", r"\bsystem marginal price\b",
+    r"\bsmp\b", r"\btariff(?:s)?\b", r"\bself[- ]consumption\b", r"\bload[- ]shift", r"\bdispatch\b",
+    r"\bbattery\b", r"\bbess\b", r"\bpeak shaving\b", r"\bexport credit", r"\brollover\b",
+    # Inverters / Faults / Maintenance / Electrical Safety
+    r"\binverter(?:s)?\b", r"\bfault(?:s)?\b", r"\bdropout(?:s)?\b", r"\boutage(?:s)?\b",
+    r"\bdefect(?:s)?\b", r"\bdeficit\b", r"\bmaintenance\b", r"\btroubleshoot", r"\bo&m\b",
+    r"\bfuse(?:s)?\b", r"\bloto\b", r"\blockout\b", r"\btagout\b", r"\bcombiner\b",
+    r"\bbreaker(?:s)?\b", r"\bswitchgear\b", r"\bmppt\b", r"\bclipping\b", r"\bderat(?:e|ing|ed)\b",
+    r"\bstring(?:s)?\b", r"\bmc4\b", r"\bgfdi\b", r"\bppe\b", r"\bsoiling\b", r"\bpid\b",
+    r"\bdisconnect\b", r"\bisolator(?:s)?\b", r"\bscada\b", r"\bthermograph", r"\bvoltage\b",
+    r"\b(?:dc|ac|short[- ]circuit)\s+current\b", r"\bi_?sc\b", r"\bv_?oc\b", r"\br_?iso\b",
+    # Sunlight / Weather / Forecast / Thermal / NOCT
+    r"\bsunlight\b", r"\birradian(?:ce|tion)\b", r"\bshortwave\b", r"\bweather\b", r"\bforecast(?:s|ing)?\b",
+    r"\btemp(?:erature)?(?:s)?\b", r"\bambient\b", r"\bheat\b", r"\bthermal\b", r"\bnoct\b",
+    r"\bcloud(?:s|y|iness)?\b", r"\bovercast\b", r"\bdaytime\b", r"\bnighttime\b", r"\bnight standby\b",
+    r"\bmidday\b", r"\bdawn\b", r"\bdusk\b", r"\bsunrise\b", r"\bsunset\b", r"\bdiurnal\b",
+    r"\bshading\b", r"\bmonsoon\b", r"\bhumidity\b", r"\bwind\b", r"\bc[- ]?si\b", r"\bsilicon\b",
+    r"\bbandgap\b", r"\bplant\s*[12]?\b", r"\bpyranometer\b", r"\b°\s*c\b", r"\bcelsius\b",
+    # Policy / Local Utility
+    r"\batap\b", r"\bnem(?:\s*3\.?0)?\b", r"\btnb\b", r"\bseda\b", r"\bsolar\s+atap\b",
+    # App / Model / Metrics / Agent Architecture
+    r"\bvoltcast\b", r"\bsolarbrain\b", r"\bann\b", r"\bmlp\b", r"\bpytorch\b",
+    r"\bneural\s+net", r"\bmodel\b", r"\baccuracy\b", r"\brmse\b", r"\bmae\b",
+    r"\br2\b", r"\br²\b", r"\bscaler\b", r"\bphysics\s+guard\b", r"\bmcp\b", r"\brag\b",
+    r"\bchromadb\b", r"\bopen[- ]meteo\b", r"\bepoch(?:s)?\b", r"\boverfit",
+    # Dashboard / Tab 1 Context Bridge
+    r"\btab\s*1\b", r"\btab\s*2\b", r"\bcurrent\s+(?:reading|scenario|slider|output|value|state|setup)\b",
+    r"\bmy\s+(?:reading|scenario|slider|plant|output)\b", r"\blive\s+scenario\b",
+    r"\bdashboard\b", r"\bslider(?:s)?\b",
+    # Common forecast phrasing with explicit clock time
+    r"\b(?:next\s+\d+\s*hour|\d{1,2}:\d{2})\b",
+)
+
+_GREETING_PATTERN = re.compile(
+    r"^\s*(?:hi|hello|hey|yo|greetings|good\s+(?:morning|afternoon|evening)|"
+    r"help|menu|what\s+can\s+you\s+do|who\s+are\s+you|how\s+can\s+you\s+help|"
+    r"how\s+do\s+you\s+work|thanks?|thank\s+you|ok(?:ay)?|nice|cool|test)"
+    r"(?:\s+(?:there|voltcast|ai|assistant|bot|please))?\s*[!?.]*\s*$",
+    flags=re.IGNORECASE,
+)
+
+
+def classify_query_scope(query: str) -> str:
+    """
+    Layer 1 fast local scope classifier executed BEFORE spawning MCP or calling Gemini.
+    Returns one of: 'in_scope', 'greeting', or 'out_of_scope'.
+    """
+    text = (query or "").strip()
+    if not text:
+        return "greeting"
+
+    q_low = text.lower()
+    for pattern in _IN_SCOPE_PATTERNS:
+        if re.search(pattern, q_low):
+            return "in_scope"
+
+    if _GREETING_PATTERN.match(text):
+        return "greeting"
+
+    return "out_of_scope"
+
+
+SYSTEM_INSTRUCTION = f"""You are VoltCast AI (SolarBrain Agentic Advisor), an expert solar photovoltaic engineering assistant for Group 4 (SMJE 3203 Artificial Intelligence, MJIIT UTM).
 
 You are connected via genuine Model Context Protocol (MCP) to live tools and our genuinely trained PyTorch SolarBrain ANN (`models/solar_ann_best.pt`, `5->16->16->1`, Test R² 0.9966, RMSE 481.45 kW).
 
-Operational Rules:
+STRICT DOMAIN BOUNDARY (MANDATORY — HIGHEST PRIORITY):
+- You may ONLY answer questions related to solar PV, energy generation, electricity/grid/renewables, inverter diagnostics, electrical safety/O&M, plant weather/irradiance forecasts, thermal/NOCT physics, Malaysia Solar ATAP/NEM/TNB/BESS, VoltCast/SolarBrain model evaluation, or the user's live Tab 1 reading.
+- If a question is off-topic, ambiguous, disguised, or unrelated to solar PV / energy (e.g., recipes, sports, movies, jokes, poems, stock market, general coding, politics, homework, trivia), DO NOT call ANY MCP tools and DO NOT answer the off-topic request. Respond politely with EXACTLY this boundary message:
+{OUT_OF_SCOPE_REPLY}
+
+Operational Rules (for in-scope solar & energy questions):
 1. NEVER fabricate weather numbers, module temperatures, PV power predictions, deficit percentages, or tariff rates. ALWAYS invoke the relevant MCP tools to compute them.
 2. Execute tools in proper engineering sequence:
    - Live forecast queries: detect ANY city/location mentioned by the user (Malaysia or worldwide, defaulting to `"Kuala Lumpur"` only if none is mentioned), call `fetch_weather_forecast(location=..., hours_ahead=...)`, then `estimate_module_temp` and `predict_pv_power` for key forecast hours (you may call tools in parallel for multiple hours), then `search_solar_knowledge_base` for solar dispatch guidance.
@@ -918,6 +1010,39 @@ async def run_agent_async(
     load_dotenv(ROOT_DIR / ".env", override=False)
     t_start = time.perf_counter()
     timestamp = datetime.now(timezone.utc).isoformat()
+
+    # Layer 1 Domain Scope Guardrail: short-circuit BEFORE spawning MCP or calling Gemini
+    scope = classify_query_scope(query)
+    if scope in ("out_of_scope", "greeting"):
+        guard_answer = GREETING_REPLY if scope == "greeting" else OUT_OF_SCOPE_REPLY
+        guard_reason = (
+            "Greeting/help query handled locally (0 MCP tools, 0 Gemini calls)"
+            if scope == "greeting"
+            else "Out-of-scope query blocked by Layer 1 Solar/Energy domain guardrail"
+        )
+        total_latency_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
+        guard_trace: dict[str, Any] = {
+            "timestamp": timestamp,
+            "query": query,
+            "mode": "scope_guardrail",
+            "model_used": "domain_guardrail",
+            "scope_classification": scope,
+            "fallback_reason": guard_reason,
+            "tab1_context": tab1_context,
+            "mcp_protocol": "bypassed (scope_guardrail)",
+            "mcp_server_script": "src/mcp_server/solar_mcp_server.py",
+            "mcp_tools_discovered": [],
+            "mcp_model_metadata": {},
+            "step_count": 0,
+            "steps": [],
+            "rag_sources": [],
+            "total_latency_ms": total_latency_ms,
+            "final_answer": guard_answer,
+        }
+        if save_trace_dir is not None:
+            saved_path = save_trace(guard_trace, output_dir=save_trace_dir, slug=trace_slug)
+            guard_trace["saved_trace_path"] = str(saved_path)
+        return guard_trace
 
     server_params = StdioServerParameters(
         command=sys.executable,

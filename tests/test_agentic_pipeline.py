@@ -28,10 +28,13 @@ if str(ROOT_DIR) not in sys.path:
 
 from src.agent.orchestrator import (  # noqa: E402
     DEFAULT_TRACES_DIR,
+    GREETING_REPLY,
     MCP_SERVER_SCRIPT,
+    OUT_OF_SCOPE_REPLY,
     _parse_mcp_resource_json,
     _parse_mcp_tool_result,
     _run_coroutine_in_proactor_loop,
+    classify_query_scope,
     probe_mcp_server_sync,
     run_agent_sync,
 )
@@ -294,6 +297,54 @@ class TestSolarBrainAgenticPipeline(unittest.TestCase):
         self.assertIn("12:30", ctx_trace["final_answer"])
         self.assertIn("0.92 kW/m²", ctx_trace["final_answer"])
         self.assertIn("59.8", ctx_trace["final_answer"])
+
+    def test_6_domain_scope_guardrail_blocks_offtopic_and_allows_in_scope(self) -> None:
+        """2-layer domain guardrail blocks off-topic prompts with 0 MCP/Gemini calls and preserves in-scope queries."""
+        off_topic_queries = [
+            "Give me a fried rice recipe",
+            "Who won the FIFA World Cup?",
+            "Write a poem about cats",
+        ]
+        for q in off_topic_queries:
+            self.assertEqual(classify_query_scope(q), "out_of_scope", msg=f"Should block: {q}")
+            trace = run_agent_sync(query=q, force_fallback=True, save_trace_dir=None)
+            self.assertEqual(trace["mode"], "scope_guardrail")
+            self.assertEqual(trace["model_used"], "domain_guardrail")
+            self.assertEqual(trace["step_count"], 0)
+            self.assertEqual(trace["steps"], [])
+            self.assertEqual(trace["rag_sources"], [])
+            self.assertEqual(trace["final_answer"], OUT_OF_SCOPE_REPLY)
+
+        # Bare "current" in unrelated politics query must still be blocked
+        self.assertEqual(classify_query_scope("Who is the current president?"), "out_of_scope")
+
+        # Short greetings return a concise friendly welcome with 0 MCP calls
+        self.assertEqual(classify_query_scope("hi"), "greeting")
+        self.assertEqual(classify_query_scope("what can you do?"), "greeting")
+        greet_trace = run_agent_sync(query="hello", force_fallback=True, save_trace_dir=None)
+        self.assertEqual(greet_trace["mode"], "scope_guardrail")
+        self.assertEqual(greet_trace["step_count"], 0)
+        self.assertEqual(greet_trace["final_answer"], GREETING_REPLY)
+
+        # Valid solar/energy queries remain classified as in_scope
+        in_scope_queries = [
+            "Forecast solar output for Penang over the next 6 hours",
+            "At 13:30 our inverter dropped to 1,900 kW",
+            "Analyze my current Tab 1 reading",
+            "Explain Malaysia Solar ATAP dispatch rules",
+        ]
+        for q in in_scope_queries:
+            self.assertEqual(classify_query_scope(q), "in_scope", msg=f"Should allow: {q}")
+
+        # End-to-end check that valid ATAP/dispatch query still runs MCP + RAG normally
+        atap_trace = run_agent_sync(
+            query="Forecast solar output for Kuala Lumpur and explain Malaysia Solar ATAP dispatch rules",
+            force_fallback=True,
+            save_trace_dir=None,
+        )
+        self.assertEqual(atap_trace["mode"], "deterministic_mcp_fallback")
+        self.assertGreaterEqual(atap_trace["step_count"], 3)
+        self.assertGreaterEqual(len(atap_trace["rag_sources"]), 1)
 
 
 if __name__ == "__main__":
