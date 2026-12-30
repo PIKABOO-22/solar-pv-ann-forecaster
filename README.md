@@ -24,6 +24,7 @@
 | Document | What You'll Find |
 | :--- | :--- |
 | **[Plain-English Project Guide](docs/Project_Plain_English_Guide.md)** | Beginner-friendly handbook with 3 diagrams, 4 fresh VOLTCAST screenshots, line-by-line `train.py` walkthrough, glossary, and Q&A cheat sheet. |
+| **[Dashboard Vibe-Coding Study Guide](docs/Dashboard_Vibe_Coding_Guide.md)** | Plain-English walkthrough of the VOLTCAST Streamlit code, 4-step slider-to-kW pipeline, MCP + RAG architecture, 11/11 verification proof, and 90-second demo checklist. |
 | **[Teammate Setup Guide](docs/Teammate_Setup_Guide.md)** | Step-by-step online link, local Windows/Mac setup (`.venv`), optional `GEMINI_API_KEY`, tests, and safe Git pushing. |
 | **[Model Evaluation Report](docs/model_evaluation.md)** | Full zero-leakage metrics, Daytime-Only slices, Plant 2 outage stress analysis, and `docs/figures/` plots for slides/report. |
 | **[EDA Summary](docs/eda_summary.md)** | Raw Kaggle CSV checks, timestamp mismatch discovery, and Plant 1 vs. Plant 2 `DC/AC` scaling analysis. |
